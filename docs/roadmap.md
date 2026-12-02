@@ -646,7 +646,7 @@ from the fallen, the grinder's roster fills with people carrying the echo of thi
 while the other's carries three they remember. The record of which player you were is already being
 kept.
 
-### 2d-6 -- how a sortie takes time  *(6a shipped 2026-09-14; the rest decided 2026-10-13)*
+### 2d-6 -- how a sortie takes time  *(6a shipped 2026-09-14; the rest decided 2026-10-13; 6c-1 shipped 2026-11-18, 6c-2 2026-11-21)*
 
 **What 6a built.** A `Sortie` records the party, the floor, the moment they left and a seed;
 `catchUp` runs on every menu redraw and resolves whatever is due; the length is a placeholder
@@ -674,13 +674,13 @@ fixes the outcome the moment they leave, which closes the door below.
 Three consequences worth writing down:
 
 - **The true length needs no formula.** It is the number of steps the floor took.
-- **The comment in `Sortie.h` is wrong and will be rewritten.** It says the sortie is replayed on
+- **The comment in `Sortie.h` was wrong, and 6c-2 rewrote it.** It said the sortie is replayed on
   copies and committed only at the end; the code has always played on the real units. Under steps
   that is the *right* behaviour -- the party is physically in the tower, getting hurt as it goes.
   What must still hold is that nothing at home reaches in, which `healRested` excluding
   `awayUnitIds` already guarantees.
-- **The save grows.** A sortie in progress stores its floor state and its rng mid-sequence
-  (`std::mt19937` writes and reads itself with `<<` and `>>`).
+- **The save grows** (done in 6c-2). A sortie in progress stores its floor state and its rng
+  mid-sequence (`std::mt19937` writes and reads itself with `<<` and `>>`).
 - **The state is a common core plus a `std::variant`**, one alternative per mission
   (`HoldState`, `SlayState`, `RetrieveState`, `RescueState`), not one flat struct with every
   field. Chosen 2026-10-13 for the long run: a Hold cannot carry an enemy's health, a wrong-type
@@ -696,13 +696,17 @@ exactly where an intervention would go, and the structure leaves room for it.
 | Step | What | Note |
 |---|---|---|
 | 6c-1 | `resolveFloor` becomes `enterFloor` + a loop over `stepFloor`, **with identical behaviour** | pure refactor; proven with `app/tests/equivalence.sh` (1,080 sorties, output compared character for character against the commit before). The order of rng draws is the trap |
-| 6c-2 | `Sortie` carries the floor state; `catchUp` advances by elapsed time; the save stores it | the save format changes here |
-| 6c-3 | Time per step; the estimate, and `describeWait` showing it | open: what a step costs, and whether it depends on floor or mission |
+| 6c-2 | `Sortie` carries the floor state and its rng; `advanceSortie` is one public call per step; the save stores a sortie stopped mid-floor | **identical behaviour** (equivalence against `1907bc6`); `app/tests/save_midfloor.cpp` stops a sortie at every point, saves, reloads and compares it with one that never stopped. `catchUp` still resolves a sortie whole when it is due: with no cost per step there is nothing yet to spread over time |
+| 6c-3 | Time per step: `catchUp` plays as many steps as the clock owes each sortie, on the sortie kept in `state.sorties`; the estimate, and `describeWait` showing it | open: what a step costs, and whether it depends on floor or mission. Needs the chronicle first -- see below |
 | 6c-4 | Recovery slower than a sortie | today `healRested` restores **full** health to everyone not in the tower whenever any sortie comes back, so rest is instant |
 
-6c-1 is also the best chance T1 (§7) will get: once a step is its own function, having it return
-events instead of printing is a small move. Done as a **separate** step after 6c-1, so each change
-is verified on its own.
+**The chronicle comes before 6c-3** *(seen 2026-11-18)*. Today a step prints as it goes, which is
+harmless while a sortie resolves whole on return. Once `catchUp` plays steps while the party is
+still away, every line would come out there and then: mid-sortie, spoiling the outcome, and split
+across sessions if the game is closed in between. So between 6c-2 and 6c-3 a step has to stop
+printing -- either T1 proper (§7: the step returns events and something else renders them), or at
+least a chronicle kept in the `Sortie` and in the save, shown when the party comes back. Which of
+the two is still open. Either way it is its own step, verified on its own.
 
 ### 2e — Personalities, and the closing measurement
 
@@ -922,9 +926,11 @@ answer it had in August -- after the gate, with T1 far enough along that the sim
 
 ## 8. Immediate next step, and the milestones  *(rewritten 2026-10-13)*
 
-**Next: 2d-6, step 6c-1** -- `resolveFloor` into `enterFloor` plus `stepFloor`, behaviour identical,
-proven against recorded output for fixed seeds. Then 6c-2 to 6c-4 as laid out in the 2d-6 section.
-2d-4 and 2d-5, which this section used to point at, both shipped on 2026-09-04.
+**Next: 2d-6, the chronicle, then 6c-3** -- 6c-1 (the floor resolves in steps) and 6c-2 (the floor
+state rides on the `Sortie` and in the save) shipped with behaviour identical, proven against
+recorded output for fixed seeds. Before steps can run while a party is away, a step has to stop
+printing (see the 2d-6 section); then 6c-3 and 6c-4. 2d-4 and 2d-5, which this section used to
+point at, both shipped on 2026-09-04.
 
 **Milestones** *(decided 2026-10-13)*. Showing the game does not wait for Godot, and does not wait
 for the gate either -- the gate has no date, and it opens onto the engine move, so a demo tied to
