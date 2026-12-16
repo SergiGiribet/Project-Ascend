@@ -15,12 +15,21 @@
 // leave the same world behind as the same sortie played without stopping. "The same world" is
 // compared as the text of a final saveGame from each side, which is everything the game keeps.
 //
-// Two kinds of split, told apart in the report:
+// Three kinds of split, told apart in the report:
 //   - control: stopped before the party enters (no floor state yet). This already worked before
 //     6c-2b; if it fails, the save loses something other than the floor, and the floor cases
 //     cannot be trusted until that is fixed.
 //   - mid-floor: stopped after entering, with the floor still Ongoing. This is what 6c-2b adds:
 //     until the floor state and the rng are saved, the reloaded party walks onto the floor again.
+//   - floor over: stopped after the last step and before returnSortie. Everything the floor did is
+//     in the save and must come back; HOW it ended is not, so here the test itself carries
+//     Cleared or Lost across the reload. A loaded game could not tell them apart today, and
+//     would play one step too many. The game never saves there yet; once it can, the save has to
+//     keep the outcome and this split has to read it from there.
+//
+// What the saves went through is counted too, and the test fails if any count is 0: mid-floor with
+// somebody already dead, with a permanent injury, with extra essence found on a Retrieve and not
+// paid yet; and, with the floor over, taken with nobody left.
 //
 // And the chronicle's own rules, checked on the same runs:
 //   - no advanceSortie call writes to std::cout, neither the ones that return Ongoing nor the one
@@ -31,7 +40,8 @@
 //   - with two sorties out at once, each gets its own chronicle back (a small world of its own).
 //
 // The grid follows equivalence.cpp (same world builder), smaller: every mission, three
-// difficulties around parity, eight seeds, and every split point of every sortie.
+// difficulties around parity plus the LAST_LEGS row, SEEDS seeds, and every split point of every
+// sortie.
 #include "Incursion.h"
 #include "Generator.h"
 #include "SaveGame.h"
@@ -54,6 +64,10 @@ static const char *typeName(ObjectiveType t)
     return "?";
 }
 
+// The difficulty of a row apart, as in equivalence.cpp: a floor far too easy for one unit on 1 HP,
+// so any incident on the way out kills them and the floor is taken with nobody left.
+static const int LAST_LEGS = 40;
+
 struct Case
 {
     ObjectiveType type;
@@ -63,20 +77,24 @@ struct Case
 
 // One world, built the same way every time for the same case: a party of 1-4 generated units,
 // sometimes hurt, sometimes greedy, on one floor with its objective set, and the sortie already
-// in state.sorties -- where saveGame looks for it.
+// in state.sorties -- where saveGame looks for it. The first unit on the roster stays at home and
+// the rest join the party from the last to the first, so neither who is in it nor their order can
+// be read off the roster.
 static void buildWorld(const Case &c, GameState &state, Roster &roster, Barracks &barracks)
 {
     std::mt19937 genRng(static_cast<unsigned int>(c.seed * 7919 + c.percent));
     Generator gen("resources", genRng);
     barracks.create("A");
-    const int partySize = 1 + c.seed % 4;
-    for (int i = 0; i < partySize; ++i)
+    const bool lastLegs = c.percent == LAST_LEGS;
+    const int partySize = lastLegs ? 1 : 1 + c.seed % 4;
+    for (int i = 0; i <= partySize; ++i)
     {
         int id = state.nextUnitId++;
         roster.addUnit(gen.generateUnit(id, state.necropolis, SUMMON_TIERS[c.seed % 3]));
-        barracks.assign(id, 0, roster);
         Unit &u = roster.findUnitById(id);
-        if (c.seed % 4 == 1)
+        if (lastLegs)
+            u.takeDamage(u.getStats().getMaxHealth() - 1);
+        else if (c.seed % 4 == 1)
             u.takeDamage(u.getStats().getMaxHealth() * 3 / 4);
         if (c.seed % 5 == 0)
         {
@@ -84,6 +102,8 @@ static void buildWorld(const Case &c, GameState &state, Roster &roster, Barracks
             u.addSkill("Curious");
         }
     }
+    for (int i = partySize; i > 0; --i)
+        barracks.assign(roster.units().at(i).getId(), 0, roster);
 
     int expected = 0;
     for (int id : barracks.at(0).getMembersIds())
@@ -127,10 +147,18 @@ struct Run
     int chronicleLost = 0; // calls that did not add to the chronicle, or changed what it said
     bool earlyRecord = false;     // highestFloor moved before returnSortie
     bool chronicleSaved = true;   // false if the save changed the chronicle or wrote it wrong
+
+    // What the world held at the moment it was saved. All false if it never was.
+    bool savedDead = false;
+    bool savedInjury = false;
+    bool savedExtra = false;      // a Retrieve with essence found beyond the objective
+    bool savedTakenByNobody = false; // the floor over and taken, and the party empty
 };
 
 // Plays the case to the end. If stopAfter >= 0, after that many calls the world is saved, thrown
 // away, and loaded into a fresh one that plays on; stopAfter == 0 saves before the party enters.
+// If those calls ended the floor, only returnSortie is left, and `result` -- kept here, not in the
+// save -- tells it how the floor ended.
 // Either way the party comes back through returnSortie, and only then is the final world saved.
 static Run play(const Case &c, int stopAfter,
                 const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries)
@@ -153,6 +181,14 @@ static Run play(const Case &c, int stopAfter,
     {
         if (run.calls == stopAfter)
         {
+            run.savedDead = !state.necropolis.empty();
+            for (const Unit &u : roster.units())
+                run.savedInjury = run.savedInjury || !u.getInjuries().empty();
+            if (const std::optional<FloorState> &fs = state.sorties.at(0).fs)
+                if (const RetrieveState *rs = std::get_if<RetrieveState>(&fs->mission))
+                    run.savedExtra = rs->extra > 0;
+            run.savedTakenByNobody = result == StepResult::Cleared && postings.party(0).getMembersIds().empty();
+
             saveGame("midfloor.txt", state, roster, postings.barracks(), postings.camp());
 
             GameState loadedState;
@@ -280,11 +316,13 @@ int main()
 
     const ObjectiveType types[] = {ObjectiveType::Slay, ObjectiveType::Hold,
                                    ObjectiveType::Retrieve, ObjectiveType::Rescue};
-    const int percents[] = {85, 100, 115};
-    const int SEEDS = 8;
+    const int percents[] = {LAST_LEGS, 85, 100, 115};
+    const int SEEDS = 10;
 
     int controls = 0, controlsBroken = 0;
     int splits = 0, splitsBroken = 0;
+    int overs = 0, oversBroken = 0;
+    int savedDead = 0, savedInjury = 0, savedExtra = 0, savedTakenByNobody = 0;
     int calls = 0, endings = 0, loudOngoing = 0, loudLast = 0;
     int earlyRecords = 0, chroniclesBroken = 0, chroniclesLost = 0;
     bool reported = false;
@@ -303,9 +341,8 @@ int main()
                 if (whole.earlyRecord) ++earlyRecords;
 
                 // 0 is the control; 1 .. calls-1 stop with the party on the floor and the floor
-                // still going. The last call ends it: after that only returnSortie is left, and
-                // the game never saves between the two.
-                for (int stop = 0; stop < whole.calls; ++stop)
+                // still going; calls stops with the floor over and only returnSortie left.
+                for (int stop = 0; stop <= whole.calls; ++stop)
                 {
                     const Run split = play(c, stop, encounters, injuries);
                     const bool sameText = split.printed == whole.printed;
@@ -313,14 +350,32 @@ int main()
                     const bool sameWorld = split.finalSave == whole.finalSave;
                     const bool ok = sameText && sameWorld;
 
-                    if (stop == 0) { ++controls; if (!ok) ++controlsBroken; }
-                    else           { ++splits;   if (!ok) ++splitsBroken; }
+                    if (stop == 0)
+                    {
+                        ++controls;
+                        if (!ok) ++controlsBroken;
+                    }
+                    else if (stop < whole.calls)
+                    {
+                        ++splits;
+                        if (!ok) ++splitsBroken;
+                        if (split.savedDead) ++savedDead;
+                        if (split.savedInjury) ++savedInjury;
+                        if (split.savedExtra) ++savedExtra;
+                    }
+                    else
+                    {
+                        ++overs;
+                        if (!ok) ++oversBroken;
+                        if (split.savedTakenByNobody) ++savedTakenByNobody;
+                    }
 
                     if (!ok && !reported)
                     {
                         std::cout << "first broken case: " << typeName(type) << " " << percent << "% seed " << seed
                                   << ", stopped after " << stop << " of " << whole.calls << " calls"
-                                  << (stop == 0 ? " (control)" : "") << std::endl;
+                                  << (stop == 0 ? " (control)" : stop == whole.calls ? " (floor over)" : "")
+                                  << std::endl;
                         if (!sameText)
                             std::cout << "  printed text differs at " << firstDifference(whole.printed, split.printed)
                                       << std::endl;
@@ -336,12 +391,17 @@ int main()
               << " match" << std::endl;
     std::cout << "mid-floor (saved with the floor going): " << splits - splitsBroken << " of " << splits
               << " match" << std::endl;
+    std::cout << "floor over (saved before the party is back): " << overs - oversBroken << " of " << overs
+              << " match" << std::endl;
+    std::cout << "mid-floor saves with somebody dead: " << savedDead << ", with a permanent injury: "
+              << savedInjury << ", with extra essence: " << savedExtra << std::endl;
+    std::cout << "floor-over saves taken with nobody left: " << savedTakenByNobody << std::endl;
 
     std::cout << "advanceSortie calls that print: " << loudOngoing << " of " << calls - endings
               << " Ongoing, " << loudLast << " of " << endings << " that end the floor" << std::endl;
     std::cout << "calls that lost or changed the chronicle: " << chroniclesLost << " of " << calls << std::endl;
     std::cout << "records raised before the party is back: " << earlyRecords << " of " << endings << std::endl;
-    std::cout << "chronicles the save changed: " << chroniclesBroken << " of " << controls + splits << std::endl;
+    std::cout << "chronicles the save changed: " << chroniclesBroken << " of " << controls + splits + overs << std::endl;
     const int mixedUp = mixedUpChronicles(encounters, injuries);
     std::cout << "saves that mixed up two chronicles: " << mixedUp << " of 9" << std::endl;
 
@@ -376,7 +436,13 @@ int main()
         std::cout << "FAIL: no sortie was ever stopped mid-floor, the case is not exercised" << std::endl;
         return 1;
     }
-    if (splitsBroken > 0)
+    if (savedDead == 0 || savedInjury == 0 || savedExtra == 0 || savedTakenByNobody == 0)
+    {
+        std::cout << "FAIL: no save went through one of the cases counted above, so it proves nothing about it"
+                  << std::endl;
+        return 1;
+    }
+    if (splitsBroken > 0 || oversBroken > 0)
     {
         std::cout << "FAIL" << std::endl;
         return 1;
