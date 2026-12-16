@@ -7,6 +7,7 @@
 
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <algorithm>
 
@@ -905,9 +906,8 @@ static void enterSortie(Sortie &sortie, const Team &team, const Roster &roster, 
 //       and a draw here would shift every roll after it.
 //
 // This is the seam. A step, and everything it calls, writes to `out` as it goes and never to
-// std::cout, so no step has to change for a sortie to resolve with nobody watching a console
-// (2d-6). What is left to change is around them: advanceSortie, which still passes std::cout, and
-// finishSortie, which still writes there directly.
+// std::cout: that is what lets a sortie play with nobody watching a console (2d-6). advanceSortie
+// passes a stream that ends up in sortie.chronicle, and returnSortie is the one that prints it.
 static StepResult stepSortie(Sortie &sortie, Team &team, Roster &roster, GameState &state,
                              const std::vector<Injury> &injuries, std::ostream &out)
 {
@@ -916,14 +916,29 @@ static StepResult stepSortie(Sortie &sortie, Team &team, Roster &roster, GameSta
                      sortie.fs.value(), sortie.rng, out);
 }
 
-// Closes the sortie: raises the tower record if the floor was new and taken, strikes the dead from
-// the party and prints how it ended.
-// Pre: the last step returned Cleared (cleared == true) or Lost (cleared == false). A floor cleared
-//      and then paid for on the way out (clearFloor's residual incident, even if it takes the last
-//      of them) is still taken -- what happened afterwards is a separate thing. Dying before the
-//      floor is done is not that: a Retrieve wiped after the find is lost, not taken.
-static void finishSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster, GameState &state)
+StepResult advanceSortie(Sortie &sortie, Team &team, Roster &roster, GameState &state,
+                         const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries)
 {
+    std::ostringstream out;
+    StepResult result = StepResult::Ongoing;
+    if (!sortie.fs)
+        enterSortie(sortie, team, roster, state, encounters, out);
+    else
+        result = stepSortie(sortie, team, roster, state, injuries, out);
+    sortie.chronicle += out.str();
+    return result;
+}
+
+// The chronicle goes first and the record after it: nobody at home knows the floor was taken until
+// the party is back to say so.
+// On `cleared`: a floor cleared and then paid for on the way out (clearFloor's residual incident,
+// even if it takes the last of them) is still taken -- what happened afterwards is a separate
+// thing. Dying before the floor is done is not that: a Retrieve wiped after the find is lost, not
+// taken.
+void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster, GameState &state)
+{
+    std::cout << sortie.chronicle;
+
     if (cleared && sortie.floor > state.highestFloor)
         state.highestFloor = sortie.floor;
     
@@ -942,20 +957,6 @@ static void finishSortie(const Sortie &sortie, bool cleared, Team &team, Roster 
     }
 }
 
-StepResult advanceSortie(Sortie &sortie, Team &team, Roster &roster, GameState &state,
-                         const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries)
-{
-    if (!sortie.fs)
-    {
-        enterSortie(sortie, team, roster, state, encounters, std::cout);
-        return StepResult::Ongoing;
-    }
-    StepResult result = stepSortie(sortie, team, roster, state, injuries, std::cout);
-    if (result != StepResult::Ongoing)
-        finishSortie(sortie, result == StepResult::Cleared, team, roster, state);
-    return result;
-}
-
 bool resolveSortie(const Sortie &sortie, Team &team, Roster &roster, GameState &state,
                    const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries)
 {
@@ -965,7 +966,10 @@ bool resolveSortie(const Sortie &sortie, Team &team, Roster &roster, GameState &
     {
         result = advanceSortie(s, team, roster, state, encounters, injuries);
     } while (result == StepResult::Ongoing);
-    return result == StepResult::Cleared;
+
+    const bool cleared = result == StepResult::Cleared;
+    returnSortie(s, cleared, team, roster, state);
+    return cleared;
 }
 
 std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roster &roster,

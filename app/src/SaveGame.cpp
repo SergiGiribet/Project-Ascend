@@ -171,6 +171,19 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
             out << "lastLine " << fs.lastLine << "\n";
             out << "rng " << s.rng << "\n";
         }
+
+        // One "chronicle" line per line of text, in order, and none if there is no text. A blank
+        // line is the key on its own, with no space after it, so an editor that trims trailing
+        // spaces cannot make it disappear.
+        std::istringstream text(s.chronicle);
+        std::string textLine;
+        while (std::getline(text, textLine))
+        {
+            out << "chronicle";
+            if (!textLine.empty())
+                out << " " << textLine;
+            out << "\n";
+        }
     }
 }
 
@@ -383,7 +396,12 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 
         size_t pos = line.find(' ');
         if (pos == std::string::npos)
+        {
+            // The one key that means something without a value: a blank line of the chronicle.
+            if (section == "sortie" && line == "chronicle")
+                onSortie.chronicle += "\n";
             continue;
+        }
         std::string key = line.substr(0, pos);
         std::string value = line.substr(pos + 1);
 
@@ -464,6 +482,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             else if (key == "floor")        onSortie.floor      = std::stoi(value);
             else if (key == "departed")     onSortie.departedAt = std::stoll(value);
             else if (key == "seed")         onSortie.seed       = static_cast<unsigned int>(std::stoul(value));
+            else if (key == "chronicle")    onSortie.chronicle += value + "\n";
             else if (key == "mission")
             {
                 onSortie.fs.emplace();

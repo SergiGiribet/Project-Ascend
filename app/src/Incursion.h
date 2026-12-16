@@ -66,17 +66,33 @@ StepResult advanceSortie(Sortie &sortie, Team &team, Roster &roster, GameState &
 //      be in state.floorObjectives. Calling again after Cleared or Lost is a bug.
 // Post: Does ONE thing per call. If the party has not entered yet (sortie.fs is empty) it enters --
 //       the heading, the encounter, the trait roll -- and returns Ongoing. Otherwise it plays one
-//       step, and if that step ends the floor it also closes it (the record, the dead purged, the
-//       closing lines) and returns Cleared or Lost. Everything carried from one call to the next
-//       lives in `sortie`, which is why it takes it by reference -- and what the save will store.
+//       step and returns what that step came to. What a step does to the world it does there and
+//       then: wounds land, the dead leave the party and the roster and enter the Necropolis, and
+//       essence and experience are paid. Only the telling waits. It prints NOTHING: what happened
+//       is added to the end of sortie.chronicle. It does not close the sortie either: after Cleared
+//       or Lost the tower record is still the old one, and returnSortie brings the party back.
+//       Everything carried from one call to the next lives in `sortie`, which is why it takes it
+//       by reference -- and it is what the save stores.
+
+void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster, GameState &state);
+// Pre: `team` must be the party named by sortie.partyIndex, and the last advanceSortie on this
+//      sortie must have returned Cleared (cleared == true) or Lost (cleared == false). Call it
+//      once per sortie.
+// Post: The party is back and the player reads about it: prints sortie.chronicle, and only then
+//       raises state.highestFloor if the floor was new and taken, and prints the closing lines.
+//       The dead are already gone by now: each step struck its own. It does purge the party once
+//       more, which today finds nobody. The sortie is left as it was; dropping it, and the
+//       chronicle with it, is the caller's job.
 
 bool resolveSortie(const Sortie &sortie, Team &team, Roster &roster, GameState &state,
                    const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries);
 // Pre: `team` must be the party named by sortie.partyIndex, and the floor's objective must already
 //      be in state.floorObjectives -- launchSortie is what puts it there.
-// Post: Plays the floor out and writes down what it cost: essence and experience awarded, the dead
-//       struck from the roster and entered in the Necropolis, the survivors' wounds kept, and
-//       state.highestFloor raised if the floor was new. Returns whether the floor was taken.
+// Post: Plays the floor out with advanceSortie and brings the party back with returnSortie, so the
+//       whole chronicle is printed at the end, in one piece. Writes down what it cost: essence and
+//       experience awarded, the dead struck from the roster and entered in the Necropolis, the
+//       survivors' wounds kept, and state.highestFloor raised if the floor was new and taken.
+//       Returns whether the floor was taken. `sortie` itself is left untouched.
 //       Takes no rng and must not: it builds its own from sortie.seed. That is what makes looking
 //       twice give the same answer, and what stops anything the player did at home while the party
 //       was away from reaching into the tower.
