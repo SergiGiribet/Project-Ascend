@@ -12,12 +12,28 @@
 // It only uses the public API (resolveSortie, Sortie, Generator, Roster, Barracks, GameState), so
 // the same file compiles against old and new sources as long as that API holds. If a refactor has
 // to change it, this file changes in the same commit and the baseline is re-read against it.
+// The exception is giveNumber: a sortie's number used to be taken from the counter when the party
+// entered and is now given before, so it is set only where the sources have the field.
 #include "Incursion.h"
 #include "Generator.h"
 #include "Utils.h"
 
 #include <algorithm>
 #include <iostream>
+
+// Gives the sortie its number as launchSortie does, in sources where Sortie has one. The second
+// overload is what is left when `s.number` does not compile; the int and the long make the first one
+// the better match when it does.
+template <typename S>
+static auto giveNumber(S &s, GameState &state, int) -> decltype(s.number, void())
+{
+    s.number = ++state.incursionCount;
+}
+
+template <typename S>
+static void giveNumber(S &, GameState &, long)
+{
+}
 
 static const char *typeName(ObjectiveType t)
 {
@@ -107,6 +123,7 @@ int main()
                 state.floorObjectives[floor] = Objective{type, difficulty, counted ? rounds : 0};
 
                 Sortie sortie;
+                giveNumber(sortie, state, 0);
                 sortie.partyIndex = 0;
                 sortie.floor = floor;
                 sortie.departedAt = 0;

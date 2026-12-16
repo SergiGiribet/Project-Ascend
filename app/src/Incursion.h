@@ -47,6 +47,8 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
 //       std::nullopt if they did not go -- in which case NOTHING has been spent or changed.
 //       `team` and `roster` are const on purpose: deciding to enter cannot hurt anyone, and the
 //       compiler is what says so.
+//       The sortie gets its number here, the next one in state.incursionCount, and only once the
+//       player has said yes: holding back does not use one up.
 //       If the floor is new its objective is rolled here and cached in state.floorObjectives, so
 //       what the player was shown is what they will face. The seed is drawn from `rng` here and
 //       never again: from this line on, the sortie owes nothing to anything that happens at home.
@@ -62,8 +64,9 @@ enum class StepResult {
 
 StepResult advanceSortie(Sortie &sortie, Team &team, Roster &roster, GameState &state,
                          const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries);
-// Pre: `team` must be the party named by sortie.partyIndex, and the floor's objective must already
-//      be in state.floorObjectives. Calling again after Cleared or Lost is a bug.
+// Pre: `team` must be the party named by sortie.partyIndex, sortie.number must be set (the heading
+//      and the graves carry it), and the floor's objective must already be in
+//      state.floorObjectives. Calling again after Cleared or Lost is a bug.
 // Post: Does ONE thing per call. If the party has not entered yet (sortie.fs is empty) it enters --
 //       the heading, the encounter, the trait roll -- and returns Ongoing. Otherwise it plays one
 //       step and returns what that step came to. What a step does to the world it does there and
@@ -105,7 +108,7 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 //       state.sorties and played out -- printing everything that happened up there, in one go,
 //       because nobody was watching. state.lastSeen is advanced to now.
 //       When several are due at once they are played out in the order they came back, not the
-//       order they left, ties keeping their place. Each one leaves state.sorties only as its turn
+//       order they left; back at the same moment, the lower number goes first. Each one leaves state.sorties only as its turn
 //       comes, so the rest that resting heals never includes a unit still up there -- whether its
 //       sortie is due later or was due in this same call and is waiting for its turn.
 //       A system clock that has been wound BACK does not move time at all: `now` is clamped to

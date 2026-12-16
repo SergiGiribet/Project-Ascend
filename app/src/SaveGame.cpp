@@ -128,6 +128,7 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
     for (const Sortie &s : state.sorties)
     {
         out << "\n[sortie]\n";
+        out << "number " << s.number << "\n";
         out << "party " << s.partyIndex << "\n";
         out << "floor " << s.floor << "\n";
         out << "departed " << s.departedAt << "\n";
@@ -478,7 +479,10 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 
         if (section == "sortie")
         {
-            if (key == "party")             onSortie.partyIndex = std::stoi(value);
+            // Everything a sortie has before its party is on the floor goes here, before the else
+            // that takes any other key for floor state and throws if there is no floor yet.
+            if (key == "number")            onSortie.number     = std::stoi(value);
+            else if (key == "party")        onSortie.partyIndex = std::stoi(value);
             else if (key == "floor")        onSortie.floor      = std::stoi(value);
             else if (key == "departed")     onSortie.departedAt = std::stoll(value);
             else if (key == "seed")         onSortie.seed       = static_cast<unsigned int>(std::stoul(value));
@@ -577,5 +581,12 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
     }
 
     closeSection();
+
+    // Saves from before sorties carried their number: the counter only moved when a party came back,
+    // so the ones still out take the numbers after it.
+    for (Sortie &s : state.sorties)
+        if (s.number == 0)
+            s.number = ++state.incursionCount;
+
     return true;
 }

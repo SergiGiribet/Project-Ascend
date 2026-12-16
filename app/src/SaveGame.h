@@ -23,6 +23,9 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 //       the file does not exist -- that is not an error, it is a first run. Parties are
 //       written after the units they hold, and so is the training camp, so that every member
 //       already exists on the roster by the time something asks for it.
+//       A sortie from a save older than Sortie::number gets the next numbers in
+//       state.incursionCount, in the order of the list, so loading the same file twice gives the
+//       same numbers.
 
 
 #endif

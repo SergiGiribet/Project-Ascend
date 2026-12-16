@@ -1,0 +1,339 @@
+// Two parties in the tower at once (2d-6). NOT part of the game build (tasks.json compiles main.cpp
+// and src/*.cpp only); it builds its own worlds in memory and writes its saves next to itself, never
+// to app/save.txt. From the repo root, with build/ (ignored by git) as the scratch directory:
+//
+//   mkdir -p build/two_parties && cp -r app/resources build/two_parties/
+//   g++ -std=c++17 -Wall -Wextra -Wpedantic -I app/src app/tests/two_parties.cpp app/src/*.cpp -o build/two_parties/two_parties
+//   (cd build/two_parties && ./two_parties)
+//
+// Exit 0 and "PASS" is the pass.
+//
+// The rule: a sortie gets its number when the player sends it, and everything that speaks of that
+// sortie says that number, whoever else is out and whoever is back first. Reading the global counter
+// instead gives the same answer with one party out and the wrong one with two, so nothing that plays
+// a single sortie (equivalence.cpp) can tell them apart.
+//
+// Five scenarios, each must hold:
+//   1. holding back  -- saying no, or sending an empty party, does not use up a number.
+//   2. died fighting -- sortie 7 is long and 8 short, so 8 is back first with the counter already
+//                       past 7. Each heading and each grave carries its own number. Here the floor
+//                       kills them (hurt).
+//   3. died leaving  -- the same, with the floor taken and the death on the way out (clearFloor).
+//   4. order         -- back at the same moment, the lower number is told first even if the list
+//                       holds it second; back at different moments, the earlier one is, whatever
+//                       its number.
+//   5. old save      -- a save from before sorties had a number gives them the next ones in the order
+//                       of the list, the same ones every time it is loaded, and they survive a save.
+#include "Incursion.h"
+#include "SaveGame.h"
+#include "Utils.h"
+
+#include <fstream>
+#include <iostream>
+#include <sstream>
+
+static int failures = 0;
+
+static void check(bool ok, const std::string &what)
+{
+    if (!ok)
+    {
+        std::cout << "  FAIL: " << what << std::endl;
+        ++failures;
+    }
+}
+
+// Runs fn with std::cin reading `input`, and returns what it wrote to std::cout.
+template <typename F>
+static std::string listen(const std::string &input, F fn)
+{
+    std::streambuf *oldOut = std::cout.rdbuf();
+    std::streambuf *oldIn = std::cin.rdbuf();
+    std::ostringstream sink;
+    std::istringstream source(input);
+    std::cout.rdbuf(sink.rdbuf());
+    std::cin.rdbuf(source.rdbuf());
+    std::string error;
+    try
+    {
+        fn();
+    }
+    catch (const std::exception &e)
+    {
+        error = e.what();
+    }
+    std::cout.rdbuf(oldOut);
+    std::cin.rdbuf(oldIn);
+    check(error.empty(), "it throws: " + error);
+    return sink.str();
+}
+
+static bool has(const std::string &text, const std::string &what)
+{
+    return text.find(what) != std::string::npos;
+}
+
+static std::string heading(int number, int floor)
+{
+    return "=== Sortie " + std::to_string(number) + ": floor " + std::to_string(floor) + " ===";
+}
+
+// Anselm alone in party 0 and Berta alone in party 1, both on 1 HP: any wound kills. Six sorties
+// have already been sent, and floor 3 is the record, so every floor up to 4 can be picked.
+struct World
+{
+    GameState state;
+    Roster roster;
+    std::vector<Postings::Moved> moved; // fromSave wants it; with nothing to repair it stays empty
+    Postings postings = Postings::fromSave(Barracks(), TrainingCamp(), state, moved);
+
+    explicit World(int strength)
+    {
+        const char *names[] = {"Anselm", "Berta"};
+        for (int i = 0; i < 2; ++i)
+        {
+            Unit unit(i + 1);
+            unit.setName(names[i]);
+            unit.setStats(Stats(1, 100, strength, strength));
+            roster.addUnit(unit);
+            postings.assignToParty(i + 1, postings.createParty(i == 0 ? "A" : "B"), roster);
+        }
+        state.incursionCount = 6;
+        state.highestFloor = 3;
+        for (int floor = 1; floor <= 4; ++floor)
+            state.floorObjectives[floor] = Objective{ObjectiveType::Hold, 60, 3};
+    }
+
+    // Sends a party the way main.cpp does, answering launchSortie's two questions.
+    void send(int party, int floor, std::mt19937 &rng)
+    {
+        std::optional<Sortie> sortie;
+        listen(std::to_string(floor) + "\n1\n", [&] {
+            sortie = launchSortie(party, postings.barracks().at(party), roster, state, rng);
+        });
+        check(sortie.has_value(), "the party did not set out");
+        if (sortie)
+            state.sorties.push_back(*sortie);
+    }
+};
+
+static void holdingBack()
+{
+    World world(50);
+    std::mt19937 rng(1);
+    const Team &team = world.postings.barracks().at(0);
+
+    std::optional<Sortie> sortie;
+    listen("1\n2\n", [&] { sortie = launchSortie(0, team, world.roster, world.state, rng); });
+    check(!sortie, "they set out after the player said no");
+    check(world.state.incursionCount == 6, "saying no used up a number");
+
+    const Team nobody("Nobody");
+    listen("1\n1\n", [&] { sortie = launchSortie(0, nobody, world.roster, world.state, rng); });
+    check(!sortie, "an empty party set out");
+    check(world.state.incursionCount == 6, "an empty party used up a number");
+
+    listen("1\n1\n", [&] { sortie = launchSortie(0, team, world.roster, world.state, rng); });
+    check(sortie && sortie->number == 7, "the first one to leave is not sortie 7");
+    check(world.state.incursionCount == 7, "the counter is not at the last sortie sent");
+}
+
+// Sends 7 far up and 8 next door, lets 8 be back first, and checks who says which number. With
+// strength 1 the floor kills them on the first round; with 500 it never touches them and only the
+// way out can, so each call reaches one of the two places a grave is dug.
+static void sevenAndEight(int strength, const std::vector<Encounter> &encounters,
+                          const std::vector<Injury> &injuries)
+{
+    const int SEEDS = 300;
+    int headingsWrong = 0, gravesWrong = 0, early = 0, spent = 0;
+    int gravesOfSeven = 0, gravesOfEight = 0;
+    for (unsigned seed = 0; seed < SEEDS; ++seed)
+    {
+        World world(strength);
+        GameState &state = world.state;
+        std::mt19937 rng(seed);
+        world.send(0, 4, rng); // 7: floor 4, 180 game minutes
+        world.send(1, 1, rng); // 8: floor 1, 90
+        if (state.sorties.size() != 2)
+            return; // already reported by send
+        for (Sortie &s : state.sorties)
+            s.departedAt -= realSeconds(120);
+
+        const std::string first = listen("", [&] {
+            catchUp(world.postings, world.roster, state, encounters, injuries, rng);
+        });
+        if (state.sorties.size() != 1)
+            ++early;
+        else
+            state.sorties.at(0).departedAt = 0;
+        const std::string second = listen("", [&] {
+            catchUp(world.postings, world.roster, state, encounters, injuries, rng);
+        });
+
+        if (!has(first, heading(8, 1)) || !has(second, heading(7, 4)))
+            ++headingsWrong;
+        for (const DeathRecord &d : state.necropolis.records())
+        {
+            const bool seven = d.name == "Anselm";
+            ++(seven ? gravesOfSeven : gravesOfEight);
+            if (d.turn != (seven ? 7 : 8))
+                ++gravesWrong;
+        }
+        if (state.incursionCount != 8)
+            ++spent;
+    }
+    const std::string of = " of " + std::to_string(SEEDS);
+    check(early == 0, "7 was not still out when 8 came back, in " + std::to_string(early) + of);
+    check(headingsWrong == 0, "a heading has the wrong number in " + std::to_string(headingsWrong) + of);
+    check(gravesWrong == 0, std::to_string(gravesWrong) + " graves have the wrong number");
+    check(spent == 0, "coming back moved the counter in " + std::to_string(spent) + of);
+    check(gravesOfSeven > 0 && gravesOfEight > 0, "one of the two never dies, the case is not exercised");
+    std::cout << "  " << gravesOfSeven << " graves from sortie 7, " << gravesOfEight << " from 8, in "
+              << SEEDS << " seeds" << std::endl;
+}
+
+// Both due in the same call, with 8 ahead of 7 in the list. `eightLeft` is when 8 left; 7 left at
+// second 1000 and both go to the same floor, so whoever left first is back first.
+static std::string bothDue(long long eightLeft, const std::vector<Encounter> &encounters,
+                           const std::vector<Injury> &injuries)
+{
+    World world(50);
+    for (int number : {8, 7})
+    {
+        Sortie sortie;
+        sortie.number = number;
+        sortie.partyIndex = number - 7;
+        sortie.floor = 2;
+        sortie.departedAt = number == 7 ? 1000 : eightLeft;
+        sortie.seed = static_cast<unsigned int>(number);
+        world.state.sorties.push_back(sortie);
+    }
+    std::mt19937 rng(1);
+    return listen("", [&] {
+        catchUp(world.postings, world.roster, world.state, encounters, injuries, rng);
+    });
+}
+
+static void order(const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries)
+{
+    const std::string seven = heading(7, 2), eight = heading(8, 2);
+
+    const std::string tie = bothDue(1000, encounters, injuries);
+    check(has(tie, seven) && has(tie, eight), "one of the two is not told");
+    check(tie.find(seven) < tie.find(eight), "back at the same moment, 8 is told before 7");
+
+    const std::string apart = bothDue(999, encounters, injuries);
+    check(has(apart, seven) && has(apart, eight), "one of the two is not told");
+    check(apart.find(eight) < apart.find(seven), "8 was back a second before 7 and is told after it");
+}
+
+// As the game wrote it before sorties had a number: six have come back, two are still out.
+static const char *const OLD_SAVE = R"(version 1
+essence 25
+lastSeen 0
+highestFloor 3
+incursionCount 6
+nextUnitId 3
+
+[unit]
+id 1
+name Anselm
+race 1
+level 1
+xp 0
+hp 100
+maxHp 100
+str 10
+con 10
+history None.
+
+[unit]
+id 2
+name Berta
+race 1
+level 1
+xp 0
+hp 100
+maxHp 100
+str 10
+con 10
+history None.
+
+[party]
+name A
+members 1
+
+[party]
+name B
+members 2
+
+[camp]
+slots 1
+
+[sortie]
+party 1
+floor 2
+departed 1000
+seed 11
+
+[sortie]
+party 0
+floor 3
+departed 2000
+seed 12
+)";
+
+static void checkNumbers(const std::string &path, const std::string &when)
+{
+    GameState state;
+    Roster roster;
+    Barracks barracks;
+    TrainingCamp camp;
+    bool found = false;
+    listen("", [&] { found = loadGame(path, state, roster, barracks, camp); });
+    check(found, when + ": the save did not load");
+    check(state.sorties.size() == 2, when + ": there are not two sorties");
+    if (state.sorties.size() != 2)
+        return;
+    // Party 1 is first in the list: the numbers follow the list, not the parties.
+    check(state.sorties[0].partyIndex == 1 && state.sorties[0].number == 7,
+          when + ": the first of the list is " + std::to_string(state.sorties[0].number) + ", not 7");
+    check(state.sorties[1].partyIndex == 0 && state.sorties[1].number == 8,
+          when + ": the second of the list is " + std::to_string(state.sorties[1].number) + ", not 8");
+    check(state.incursionCount == 8, when + ": the counter is at "
+          + std::to_string(state.incursionCount) + ", not 8");
+    saveGame("resaved.txt", state, roster, barracks, camp);
+}
+
+static void oldSave()
+{
+    std::ofstream("old.txt") << OLD_SAVE;
+    checkNumbers("old.txt", "first load");
+    checkNumbers("old.txt", "second load");
+    checkNumbers("resaved.txt", "saved and loaded again");
+}
+
+int main()
+{
+    const std::vector<Encounter> encounters = loadEncounters("resources/encounters.txt");
+    const std::vector<Injury> injuries = loadInjuries("resources/injuries.txt");
+
+    std::cout << "1. holding back" << std::endl;
+    holdingBack();
+    std::cout << "2. died fighting" << std::endl;
+    sevenAndEight(1, encounters, injuries);
+    std::cout << "3. died leaving" << std::endl;
+    sevenAndEight(500, encounters, injuries);
+    std::cout << "4. order" << std::endl;
+    order(encounters, injuries);
+    std::cout << "5. old save" << std::endl;
+    oldSave();
+
+    if (failures > 0)
+    {
+        std::cout << "FAIL (" << failures << ")" << std::endl;
+        return 1;
+    }
+    std::cout << "PASS" << std::endl;
+    return 0;
+}
