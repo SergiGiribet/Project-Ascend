@@ -49,7 +49,10 @@ std::string Generator::fillTemplate(const std::string &tmpl) {
 
 Unit Generator::generateUnit(int id, const Necropolis &necropolis, const SummonTier &tier) {
     Unit unit(id);
-    unit.setName(pickRandom(banks_.at("name")) + " " + pickRandom(banks_.at("surname")));
+    // Two statements on purpose: in a single expression C++ does not fix which draw comes first,
+    // and the same seed would give different names depending on the compiler.
+    std::string name = pickRandom(banks_.at("name"));
+    unit.setName(name + " " + pickRandom(banks_.at("surname")));
     std::string t1 = pickRandom(banks_.at("trait"));
     unit.addSkill(t1);
     std::uniform_int_distribution<int> coin(0,1);
