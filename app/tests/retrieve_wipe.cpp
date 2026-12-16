@@ -10,8 +10,8 @@
 //
 // The rule: a party the floor takes before the floor is done has lost it, even on a Retrieve
 // where the thing was already found -- nobody is left to carry it out. Up to b6e54fc such a wipe
-// counted as taken and raised the tower record. The equivalence harness never reaches this case,
-// so it needs its own test.
+// counted as taken and raised the tower record. The equivalence harness could not say so: it only
+// tells whether two versions differ, not which one is right. So the rule needs its own test.
 //
 // The setup makes the case common: one Greedy unit, far too strong for the floor (the find comes
 // on the first pass) and on 1 HP (any wound once the floor notices them kills). clearFloor always
