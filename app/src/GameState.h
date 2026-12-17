@@ -15,7 +15,9 @@
 
 struct GameState {
     int highestFloor = 0;                       // Highest tower floor ever cleared this session; never decreases.
-    int incursionCount = 0;                     // Total incursions launched this session.
+    int incursionCount = 0;                     // The number of the last sortie sent; the next one gets
+                                                // the one after. It says nothing about which sortie is
+                                                // being played: with two out, ask Sortie::number.
     Necropolis necropolis;                      // Registry of the fallen; feeds hook generation.
     int essence = 25;                           // The tower's currency. Earned by clearing floors (+floor number),
     int nextUnitId = 1;                         // The id the next summoned unit gets. Lives here and not in

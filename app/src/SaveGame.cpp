@@ -24,6 +24,41 @@ static void writeList(std::ofstream &out, const std::string &key,
     out << "\n";
 }
 
+// The fields of one unit, in the order the save has always had them. Only the fields: the line that
+// opens the block is the caller's, so a block of another name can hold a unit too.
+static void writeUnit(std::ofstream &out, const Unit &u)
+{
+    const Stats s = u.getStats();
+    out << "id " << u.getId() << "\n";
+    out << "name " << u.getName() << "\n";
+    out << "race " << u.getRace() << "\n";
+    out << "level " << u.getLevel() << "\n";
+    out << "xp " << u.getExperience() << "\n";
+    out << "hp " << s.getHealth() << "\n";
+    out << "maxHp " << s.getMaxHealth() << "\n";
+    out << "str " << s.getStrength() << "\n";
+    out << "con " << s.getConstitution() << "\n";
+    out << "history " << u.getHistory() << "\n";
+
+    if (!u.getHook().empty())
+        out << "hook " << u.getHook() << "\n";
+
+    writeList(out, "skills", u.getSkills());
+
+    for (const Injury &inj : u.getInjuries())
+        out << "injury " << inj.name << "," << inj.strPenalty << "," << inj.conPenalty << "\n";
+}
+
+// The fields of one death, with the same rule as writeUnit.
+static void writeDeath(std::ofstream &out, const DeathRecord &d)
+{
+    out << "name " << d.name << "\n";
+    out << "floor " << d.floorDied << "\n";
+    out << "cause " << d.cause << "\n";
+    out << "turn " << d.turn << "\n";
+    writeList(out, "skills", d.skills);
+}
+
 void saveGame(const std::string &path, const GameState &state, const Roster &roster,
               const Barracks &barracks, const TrainingCamp &camp)
 {
@@ -40,36 +75,14 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
 
     for (const Unit &u : roster.units())
     {
-        const Stats s = u.getStats();
         out << "\n[unit]\n";
-        out << "id " << u.getId() << "\n";
-        out << "name " << u.getName() << "\n";
-        out << "race " << u.getRace() << "\n";
-        out << "level " << u.getLevel() << "\n";
-        out << "xp " << u.getExperience() << "\n";
-        out << "hp " << s.getHealth() << "\n";
-        out << "maxHp " << s.getMaxHealth() << "\n";
-        out << "str " << s.getStrength() << "\n";
-        out << "con " << s.getConstitution() << "\n";
-        out << "history " << u.getHistory() << "\n";
-
-        if (!u.getHook().empty())
-            out << "hook " << u.getHook() << "\n";
-
-        writeList(out, "skills", u.getSkills());
-
-        for (const Injury &inj : u.getInjuries())
-            out << "injury " << inj.name << "," << inj.strPenalty << "," << inj.conPenalty << "\n";
+        writeUnit(out, u);
     }
 
     for (const DeathRecord &d : state.necropolis.records())
     {
         out << "\n[death]\n";
-        out << "name " << d.name << "\n";
-        out << "floor " << d.floorDied << "\n";
-        out << "cause " << d.cause << "\n";
-        out << "turn " << d.turn << "\n";
-        writeList(out, "skills", d.skills);
+        writeDeath(out, d);
     }
 
     for (const auto &[n, obj] : state.floorObjectives)
@@ -128,6 +141,7 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
     for (const Sortie &s : state.sorties)
     {
         out << "\n[sortie]\n";
+        out << "number " << s.number << "\n";
         out << "party " << s.partyIndex << "\n";
         out << "floor " << s.floor << "\n";
         out << "departed " << s.departedAt << "\n";
@@ -239,6 +253,53 @@ static ObjectiveType toType(int t)
     if (t < 0 || t > 3)
         throw std::runtime_error("Save file has an unknown objective type: " + std::to_string(t));
     return static_cast<ObjectiveType>(t);
+}
+
+// Takes one line of a unit's block, already split. A key it does not know is ignored; a number that
+// is not one throws, as std::stoi does.
+static void readUnitField(PendingUnit &p, const std::string &key, const std::string &value)
+{
+    if (key == "id")            p.id = std::stoi(value);
+    else if (key == "race")     p.race = std::stoi(value);
+    else if (key == "level")    p.level = std::stoi(value);
+    else if (key == "xp")       p.xp = std::stoi(value);
+    else if (key == "hp")       p.hp = std::stoi(value);
+    else if (key == "maxHp")    p.maxHp = std::stoi(value);
+    else if (key == "str")      p.str = std::stoi(value);
+    else if (key == "con")      p.con = std::stoi(value);
+    else if (key == "name")     p.name = value;
+    else if (key == "history")  p.history = value;
+    else if (key == "hook")     p.hook = value;
+    else if (key == "skills")
+    {
+        std::istringstream ss(value);
+        std::string item;
+        while (std::getline(ss, item, ','))
+            p.skills.push_back(item);
+    }
+    else if (key == "injury")
+    {
+        std::istringstream ss(value);
+        std::string name, sp, cp;
+        if (std::getline(ss, name, ',') && std::getline(ss, sp, ',') && std::getline(ss, cp))
+            p.injuries.push_back(Injury{name, std::stoi(sp), std::stoi(cp)});
+    }
+}
+
+// One line of a death's block, with the same rules as readUnitField.
+static void readDeathField(PendingDeath &p, const std::string &key, const std::string &value)
+{
+    if (key == "name")          p.name = value;
+    else if (key == "cause")    p.cause = value;
+    else if (key == "floor")    p.floor = std::stoi(value);
+    else if (key == "turn")     p.turn = std::stoi(value);
+    else if (key == "skills")
+    {
+        std::istringstream ss(value);
+        std::string item;
+        while (std::getline(ss, item, ','))
+            p.skills.push_back(item);
+    }
 }
 
 static Unit buildUnit(const PendingUnit &p)
@@ -417,46 +478,12 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 
         if (section == "unit")
         {
-            if (key == "id")            pending.id = std::stoi(value);
-            else if (key == "race")     pending.race = std::stoi(value);
-            else if (key == "level")    pending.level = std::stoi(value);
-            else if (key == "xp")       pending.xp = std::stoi(value);
-            else if (key == "hp")       pending.hp = std::stoi(value);
-            else if (key == "maxHp")    pending.maxHp = std::stoi(value);
-            else if (key == "str")      pending.str = std::stoi(value);
-            else if (key == "con")      pending.con = std::stoi(value);
-            else if (key == "name")     pending.name = value;
-            else if (key == "history")  pending.history = value;
-            else if (key == "hook")     pending.hook = value;
-            else if (key == "skills")
-            {
-                std::istringstream ss(value);
-                std::string item;
-                while (std::getline(ss, item, ','))
-                    pending.skills.push_back(item);
-            }
-            else if (key == "injury")
-            {
-                std::istringstream ss(value);
-                std::string name, sp, cp;
-                if (std::getline(ss, name, ',') && std::getline(ss, sp, ',') && std::getline(ss, cp))
-                    pending.injuries.push_back(Injury{name, std::stoi(sp), std::stoi(cp)});
-            }
+            readUnitField(pending, key, value);
         }
 
         if (section == "death")
         {
-            if (key == "name")          dying.name = value;
-            else if (key == "cause")    dying.cause = value;
-            else if (key == "floor")    dying.floor = std::stoi(value);
-            else if (key == "turn")     dying.turn = std::stoi(value);
-            else if (key == "skills")
-            {
-                std::istringstream ss(value);
-                std::string item;
-                while (std::getline(ss, item, ','))
-                    dying.skills.push_back(item);
-            }
+            readDeathField(dying, key, value);
             continue;
         }
 
@@ -478,7 +505,10 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 
         if (section == "sortie")
         {
-            if (key == "party")             onSortie.partyIndex = std::stoi(value);
+            // Everything a sortie has before its party is on the floor goes here, before the else
+            // that takes any other key for floor state and throws if there is no floor yet.
+            if (key == "number")            onSortie.number     = std::stoi(value);
+            else if (key == "party")        onSortie.partyIndex = std::stoi(value);
             else if (key == "floor")        onSortie.floor      = std::stoi(value);
             else if (key == "departed")     onSortie.departedAt = std::stoll(value);
             else if (key == "seed")         onSortie.seed       = static_cast<unsigned int>(std::stoul(value));
@@ -577,5 +607,15 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
     }
 
     closeSection();
+
+    // Saves from before sorties carried their number: the counter only moved when a party came back,
+    // so the ones still out take the numbers after it. That holds for every save such a build could
+    // write, because none of them ever held a sortie already on its floor (whose entering would have
+    // moved the counter too): catchUp takes a sortie out of state.sorties before playing it, and
+    // resolveSortie plays a copy.
+    for (Sortie &s : state.sorties)
+        if (s.number == 0)
+            s.number = ++state.incursionCount;
+
     return true;
 }

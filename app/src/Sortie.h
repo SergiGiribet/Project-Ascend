@@ -9,10 +9,11 @@
 
 // A party that is inside the tower right now.
 //
-// What is stored here is only what cannot be worked out again: which party went, where, when they
-// left and the seed -- and, once they are on the floor, where the floor stands, where the rng's
-// sequence has got to and the chronicle of the steps already played. How long the sortie takes and
-// when they are due are worked out from these whenever anyone asks, never stored.
+// What is stored here is only what cannot be worked out again: the sortie's number, which party
+// went, where, when they left and the seed -- and, once they are on the floor, where the floor
+// stands, where the rng's sequence has got to and the chronicle of the steps already played. How
+// long the sortie takes and when they are due are worked out from these whenever anyone asks, never
+// stored.
 //
 // A sortie is played on the REAL units, not on copies: the party is physically in the tower, and
 // every step it plays hurts the people in it, there and then. What must hold is that nothing at
@@ -22,6 +23,10 @@
 // does not tell how a floor still in progress ends: the rolls to come have not been made, and the
 // outcome does not exist anywhere until it is played.
 struct Sortie {
+    int number = 0;                 // Which sortie this is, counted from the first ever sent: the heading
+                                    // and the graves carry it. launchSortie gives it when they set out
+                                    // and it never changes. 0 means it has none, which is how a sortie
+                                    // from an older save arrives; loadGame gives it one.
     int partyIndex = -1;            // Index into Barracks; a party has at most one sortie at a time.
                                     // Kept valid across disbands by disbandParty, which is the only
                                     // thing allowed to make indices shift.

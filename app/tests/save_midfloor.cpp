@@ -134,6 +134,7 @@ static void buildWorld(const Case &c, const std::vector<Injury> &injuries,
     state.floorObjectives[floor] = Objective{c.type, difficulty, counted ? rounds : 0};
 
     Sortie sortie;
+    sortie.number = ++state.incursionCount; // as launchSortie does; without one, loading would give it one
     sortie.partyIndex = 0;
     sortie.floor = floor;
     sortie.departedAt = 0;

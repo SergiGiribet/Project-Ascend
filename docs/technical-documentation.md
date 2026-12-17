@@ -124,7 +124,7 @@ The memory of the fallen. Stores `DeathRecord` (name, floorDied, cause, turn, sk
 
 - `addDeath(const Unit&, floor, cause, turn)` — call **before** erasing the unit from the roster.
 - `pickRandom(rng)` — a random record for the hooks; throws if empty (hence `empty()`).
-- `print()` — tombstones, oldest first.
+- `print()` — tombstones, in the order home learned of the deaths.
 - Append-only: nothing is ever erased during a session.
 
 ### 3.7 `GameState` (`GameState.h`, header-only)

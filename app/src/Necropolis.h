@@ -7,7 +7,9 @@
 //   - name        : who it was.
 //   - floorDied   : where it fell.
 //   - cause       : short text ("ambushed on floor 4").
-//   - turn        : when, to keep records ordered.
+//   - turn        : the number of the sortie it fell on. Not an order: with two parties out, the one
+//                   sent later can be back first. A scout goes up without a sortie of their own and
+//                   gets the number of the last one sent.
 //   - skills      : traits it had, to generate "marked" successors.
 //
 // Responsibilities:
@@ -16,7 +18,8 @@
 //   - pickRandom(rng): returns a random record, used by the generator to create hooks (step 6).
 //   - print(): lists the fallen (for the "Visit Necropolis" menu).
 //
-// Invariant: records are append-only; the Necropolis never shrinks during a session.
+// Invariant: records are append-only; the Necropolis never shrinks during a session. Their order is the
+// order home learned of the deaths, which is not always the order they happened in.
 
 #ifndef NECROPOLIS_H
 #define NECROPOLIS_H
@@ -62,11 +65,11 @@ class Necropolis {
 
         void print() const;
         // Pre: None
-        // Post: Lists the fallen, oldest first; prints a notice if there are none.
+        // Post: Lists the fallen in the order home learned of them; prints a notice if there are none.
 
         const std::vector<DeathRecord> &records() const;
         // Pre: None
-        // Post: Returns a read-only view of every death, oldest first.
+        // Post: Returns a read-only view of every death, in the order home learned of them.
 
     private:
         std::vector<DeathRecord> records_;
