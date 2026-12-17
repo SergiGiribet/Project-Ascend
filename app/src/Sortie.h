@@ -72,7 +72,9 @@ struct Sortie {
 };
 
 // Whether the sortie carries its party yet: once it does, climbers and fallen between them hold every
-// member, so they cannot both be empty -- a party with nobody in it is never sent.
+// member, so they cannot both be empty -- a party with nobody in it is never sent. It does exactly
+// when fs has a value: the copy is taken as they enter, and loadGame refuses a save where the two
+// disagree.
 inline bool carriesParty(const Sortie &sortie)
 {
     return !sortie.climbers.empty() || !sortie.fallen.empty();

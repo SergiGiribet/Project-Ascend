@@ -368,11 +368,19 @@ static Report buildReport(const PendingReport &p)
 // A sortie that carries its party has to carry exactly that party: every member of it once, as a
 // [climber] or as a [fallen], and nobody else. Anything else would write a unit back twice, bury one
 // who stays alive at home, bring home one who never went or leave one up there for good -- so the
-// save is refused instead of guessed at, each way with its own message. A sortie that does not carry
-// its party yet (sent, not entered) has nothing to check. It runs once every block is in, so the
+// save is refused instead of guessed at, each way with its own message. And it carries it exactly when
+// it is on its floor: the copy is taken as they enter, so a sortie on its floor with no party to it has
+// lost its party, and one with a party but no floor was never written by the game. A sortie sent and
+// not entered carries nothing, and has nothing else to check. It runs once every block is in, so the
 // order the [climber] and [fallen] blocks were written in does not matter.
 static void checkCarriedParty(const Sortie &sortie, const Roster &roster, const Barracks &barracks)
 {
+    if (sortie.fs && !carriesParty(sortie))
+        throw std::runtime_error("Save file has sortie " + std::to_string(sortie.number)
+                                 + " on its floor, but no [climber] or [fallen] block for its party");
+    if (!sortie.fs && carriesParty(sortie))
+        throw std::runtime_error("Save file has [climber] or [fallen] blocks for sortie "
+                                 + std::to_string(sortie.number) + ", which is not on its floor yet");
     if (!carriesParty(sortie))
         return;
     const std::string where = " in sortie " + std::to_string(sortie.number);

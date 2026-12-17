@@ -67,8 +67,9 @@ StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster,
                          const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries);
 // Pre: `team` must be the party named by sortie.partyIndex, sortie.number must be set (the heading
 //      and the graves carry it), and the floor's objective must already be in
-//      state.floorObjectives (throws std::out_of_range otherwise). Calling again after Cleared or
-//      Lost is a bug.
+//      state.floorObjectives (throws std::out_of_range otherwise). The sortie carries its party
+//      exactly when it is on its floor (sortie.fs), as launchSortie makes it and loadGame lets it
+//      through. Calling again after Cleared or Lost is a bug.
 // Post: Does ONE thing per call. If the party has not entered yet (sortie.fs is empty) it enters --
 //       the copy of the party, the heading, the encounter, the trait roll -- and returns Ongoing.
 //       Otherwise it plays one step and returns what that step came to.
@@ -78,9 +79,7 @@ StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster,
 //       copies, experience and levels are gained by them, the essence paid goes to sortie.essence,
 //       and whoever falls leaves the copies for sortie.fallen, with the grave made there and then
 //       from the copy as it is at that moment. At home nothing moves until returnSortie: the fallen
-//       are still on the roster and in the party, and counted. A sortie from a save older than the
-//       copy, already on its floor, takes it at its next step instead: those builds played on the
-//       roster, so the roster is where its party stands.
+//       are still on the roster and in the party, and counted.
 //       It prints NOTHING: what happened is added to the end of sortie.chronicle. It does not close
 //       the sortie either: after Cleared or Lost, returnSortie brings the party back.
 //       Everything carried from one call to the next lives in `sortie`, which is why it takes it
@@ -96,8 +95,7 @@ void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster
 //       unit on the roster as it came down (wounds, injuries, traits, experience, level); the party is
 //       purged of its dead; and state.highestFloor rises if the floor was new and taken. Only then
 //       is it told: sortie.chronicle, then the closing lines. Nothing is printed or read in between.
-//       By the Pre the sortie carries its party: advanceSortie copies it on the first call it gets,
-//       even a sortie from an older save already on its floor.
+//       By the Pre the sortie carries its party: advanceSortie copies it as they enter.
 //       The sortie is left as it was; dropping it, and the chronicle with it, is the caller's job.
 
 bool resolveSortie(const Sortie &sortie, Team &team, Roster &roster, GameState &state,

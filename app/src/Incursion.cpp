@@ -934,15 +934,13 @@ StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster,
                          const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries)
 {
     // The copy is taken once, as they go in, and from then on the floor only ever sees the copy.
-    // A sortie from a save older than the copy, already on its floor, takes it at its next step: in
-    // those builds the steps played on the roster itself, so the roster is where the party stands.
-    if (!carriesParty(sortie))
-        sortie.climbers = partyOf(team, roster);
-
     std::ostringstream out;
     StepResult result = StepResult::Ongoing;
     if (!sortie.fs)
+    {
+        sortie.climbers = partyOf(team, roster);
         enterSortie(sortie, state, encounters, out);
+    }
     else
         result = stepSortie(sortie, state, injuries, out);
     sortie.chronicle += out.str();

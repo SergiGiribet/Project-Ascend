@@ -743,8 +743,9 @@ the fallen until then.
   roster, the survivors as they came down, the record -- and only then tells it. One camp tick and
   one rest per sortie back, never per step.
 - The save writes `essence` in `[sortie]`, then a `[climber]` per member alive and a `[fallen]` per
-  member dead. The version is not raised: no reader checks it. Older saves load as they were; a
-  sortie from one takes its copy at its next step, from the roster, where those builds played.
+  member dead. The version is not raised: no reader checks it. An older save loads as it was if
+  none of its sorties had entered its floor; one that had is refused (decided 2026-12-17), as the
+  game never wrote one -- `catchUp` always played a copy, off the list.
 - With one sortie out, a sortie plays exactly as before (equivalence against `a5849c4`).
   `app/tests/sortie_away.cpp` checks the rule, and `save_midfloor` that no save made with the party up
   there says anything new about home.

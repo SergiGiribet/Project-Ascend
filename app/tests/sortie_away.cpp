@@ -21,10 +21,10 @@
 //                       dead off the roster and out of the party, the survivors' experience.
 //   3. graves        -- inscribed in the order they fell, each with the traits the unit had when it
 //                       fell, not the ones it left with.
-//   4. old save      -- a save from before a sortie carried its party, with a sortie on its floor and
-//                       one of its party already in the Necropolis, loads and plays on: nothing reaches
-//                       home before the party is back, and nobody is buried twice. And a sortie from
-//                       such a save that has not entered plays exactly like one made in memory.
+//   4. old save      -- a save from before a sortie carried its party, with a sortie on its floor, is
+//                       refused: it does not carry the party of a sortie already up there. A sortie
+//                       from such a save that has not entered loads, and plays exactly like one made
+//                       in memory.
 //
 // It reads what happened up there from the chronicle, and the party up there through upThere(), so
 // the same file compiles against sources from before the sortie carried a copy of its party: there it
@@ -400,9 +400,8 @@ static void graves(const std::vector<Encounter> &encounters, const std::vector<I
               << " with; " << skipped << " not checked (injured in the step that killed them)" << std::endl;
 }
 
-// As a build from before the sortie carried its party wrote it: sortie 7 is on floor 2, round 3 of a
-// Hold it cannot win; Cass has already fallen there, so her grave is home and she is off the roster and
-// the party. The rng line goes in between, as in save_roundtrip.
+// As a build from before the sortie carried its party would have written it: sortie 7 is on floor 2,
+// round 3 of a Hold, with no [climber] or [fallen]. The rng line goes in between, as in save_roundtrip.
 static const char *const OLD_MIDFLOOR_BEFORE_RNG = R"(version 1
 essence 30
 lastSeen 0
@@ -593,34 +592,27 @@ static std::string playOut(GameState &state, Roster &roster, Postings &postings,
 static void oldSave(const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries)
 {
     {
+        // The game never wrote one: catchUp always played a copy, off the list. Refused (2026-12-17).
         std::mt19937 rng(77);
         rng.discard(23);
         std::ostringstream text;
         text << OLD_MIDFLOOR_BEFORE_RNG << "rng " << rng << "\n" << OLD_MIDFLOOR_AFTER_RNG;
-        Loaded world;
-        load(text.str(), world);
-        if (world.state.sorties.size() != 1)
+        std::ofstream("old.txt") << text.str();
+        GameState state;
+        Roster roster;
+        Barracks barracks;
+        TrainingCamp camp;
+        std::string error;
+        try
         {
-            check(false, "the old save does not have its sortie");
-            return;
+            loadGame("old.txt", state, roster, barracks, camp);
         }
-        const std::string loaded = home(world.roster, world.postings.party(0), world.state);
-        std::string beforeReturn;
-        playOut(world.state, world.roster, world.postings, encounters, injuries, &beforeReturn);
-        check(beforeReturn == loaded, "home changed before the party was back");
-
-        const std::vector<std::string> dead = fallen(world.state.sorties.at(0).chronicle);
-        const std::vector<DeathRecord> &records = world.state.necropolis.records();
-        check(!records.empty() && records[0].name == "Cass", "Cass is not the first grave any more");
-        check(dead.size() >= 2 && dead[0] == "Cass", "the chronicle lost Cass, or Aldo never fell: the case is"
-                                                     " not exercised");
-        check(records.size() == dead.size(), "graves " + std::to_string(records.size()) + ", falls told "
-                                                 + std::to_string(dead.size()) + ": somebody is buried twice or not at all");
-        check(!world.roster.contains(1) && !world.roster.contains(3), "a dead unit is on the roster");
-        check(world.roster.contains(2) && world.roster.findUnitById(2).getStats().getHealth() == 100,
-              "Bea, at home, was touched");
-        check(world.postings.party(0).getMembersIds().empty(), "party A still names somebody");
-        check(world.state.essence == 30, "the essence moved on a floor that held them");
+        catch (const std::runtime_error &e)
+        {
+            error = e.what();
+        }
+        check(error == "Save file has sortie 7 on its floor, but no [climber] or [fallen] block for its party",
+              "the old save on its floor was not refused as one without its party: \"" + error + "\"");
     }
     {
         // Loaded from the old file, and built in memory: the same sortie must play the same.

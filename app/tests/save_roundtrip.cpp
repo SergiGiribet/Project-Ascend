@@ -14,9 +14,9 @@
 //   1. loaded and saved again, it comes back byte for byte;
 //   2. damaged in one place, it fails with the same error it always has -- or, where the game has
 //      always put up with the damage, it loads and is saved again as written below.
-// Two saves go through both: one from before a sortie carried its party, with a sortie on its floor
-// that carries none, and one with a sortie that does -- essence, a [climber] and two [fallen], in an
-// order that is neither the party's nor the roster's -- between two sorties that carry nothing. The
+// Two saves go through both: one with a sortie on its floor carrying the least it can, a [climber],
+// and one with a sortie that carries more -- essence, a [climber] and two [fallen], in an order that
+// is neither the party's nor the roster's -- between two sorties sent and not entered. The
 // one before it is what the loader can wrongly give the blocks to: when they are read it is already
 // in the list, so blocks given to the first sortie instead of the last come back under the wrong
 // [sortie]. The one after it is what the writer can wrongly put them under, if it wrote them all at
@@ -30,7 +30,7 @@
 #include <stdexcept>
 
 // Everything a unit and a grave can carry, and one of each carrying the least; a party at home and
-// one mid-floor. The rng line is added by goodSave: 624 numbers are nothing to write by hand.
+// one mid-floor, carrying its one member. The rng line is added by goodSave: 624 numbers are nothing to write by hand.
 static const char *const BEFORE_RNG = R"(version 1
 essence 41
 lastSeen 5000
@@ -109,10 +109,11 @@ slots 2
 
 [sortie]
 number 8
-party 0
+party 1
 floor 2
 departed 4000
 seed 77
+essence 0
 mission hold
 round 3
 failures 1
@@ -125,6 +126,18 @@ static const char *const AFTER_RNG = R"(chronicle
 chronicle === Sortie 8: floor 2 ===
 chronicle
 chronicle   Round 1: the line holds.
+
+[climber]
+id 5
+name Berta
+race 1
+level 1
+xp 0
+hp 100
+maxHp 100
+str 10
+con 10
+history None.
 )";
 
 static std::string goodSave()
@@ -459,6 +472,9 @@ int main()
          "runtime_error: Save file has floor state before its mission line: round", ""},
         {"\nrng ",                  "\nrng x",
          "runtime_error: Save file has an unreadable rng state", ""},
+        // As a build from before the sortie carried its party wrote it: on its floor, and no party.
+        {"\n[climber]\nid 5\nname Berta\nrace 1\nlevel 1\nxp 0\nhp 100\nmaxHp 100\nstr 10\ncon 10\nhistory None.", "",
+         "runtime_error: Save file has sortie 8 on its floor, but no [climber] or [fallen] block for its party", ""},
     };
     failures += runDamaged(good, cases);
 
@@ -499,6 +515,9 @@ int main()
         // Sortie 9 sent with The Long Way, who are already up there in sortie 8.
         {"\nnumber 9\nparty 1",     "\nnumber 9\nparty 0",
          "runtime_error: Save file has two sorties for party 0: sortie 8 and sortie 9", ""},
+        // Sortie 10 sent and not entered, with Eda (Party 3) already copied up there.
+        {"\nseed 79",                "\nseed 79\nessence 0\n\n[climber]\nid 8\nname Eda",
+         "runtime_error: Save file has [climber] or [fallen] blocks for sortie 10, which is not on its floor yet", ""},
         {"\nturn 8\nskills Alert",  "\nturn x\nskills Alert",   "invalid_argument", ""},
         {"\nturn 8\nskills Alert",  "\nturn 8\nskills Alert,",  "", "\nturn 8\nskills Alert"},
         {"\n[camp]",                "\n[climber]\nid 3\n\n[camp]",
