@@ -108,9 +108,10 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 //       state.sorties and played out -- printing everything that happened up there, in one go,
 //       because nobody was watching. state.lastSeen is advanced to now.
 //       When several are due at once they are played out in the order they came back, not the
-//       order they left; back at the same moment, the lower number goes first. Each one leaves state.sorties only as its turn
-//       comes, so the rest that resting heals never includes a unit still up there -- whether its
-//       sortie is due later or was due in this same call and is waiting for its turn.
+//       order they left; back at the same moment, the lower number goes first. Each one leaves
+//       state.sorties only as its turn comes, so the rest that resting heals never includes a unit
+//       still up there -- whether its sortie is due later or was due in this same call and is
+//       waiting for its turn.
 //       A system clock that has been wound BACK does not move time at all: `now` is clamped to
 //       lastSeen, so a party cannot be un-returned by changing the date. Winding it forward while
 //       the game is closed is not preventable and is accepted.

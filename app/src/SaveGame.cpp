@@ -609,7 +609,10 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
     closeSection();
 
     // Saves from before sorties carried their number: the counter only moved when a party came back,
-    // so the ones still out take the numbers after it.
+    // so the ones still out take the numbers after it. That holds for every save such a build could
+    // write, because none of them ever held a sortie already on its floor (whose entering would have
+    // moved the counter too): catchUp takes a sortie out of state.sorties before playing it, and
+    // resolveSortie plays a copy.
     for (Sortie &s : state.sorties)
         if (s.number == 0)
             s.number = ++state.incursionCount;
