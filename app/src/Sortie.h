@@ -2,10 +2,20 @@
 #define SORTIE_H
 
 #include "FloorState.h"
+#include "Necropolis.h"
+#include "Unit.h"
 
 #include <optional>
 #include <random>
 #include <string>
+#include <vector>
+
+// One of the party who fell up there: the grave as it will read, made at the moment of the fall, and
+// which unit it was, so that the roster knows who to let go of once home hears of it.
+struct Fallen {
+    int unitId = 0;
+    DeathRecord record{};
+};
 
 // A party that is inside the tower right now.
 //
@@ -44,6 +54,17 @@ struct Sortie {
                                     // the party is back (returnSortie). Empty until they enter. Whole
                                     // lines only, the last one ended too: the save stores it by lines.
                                     // Plain text, no colour codes: colour belongs to whoever prints it.
+    std::vector<Unit> climbers;     // The party as it stands up there, one copy per member still alive,
+                                    // in the party's order. Empty until the party enters.
+    std::vector<Fallen> fallen;     // Those who fell up there, in the order they fell.
+    int essence = 0;                // What the tower has paid them so far, not yet home.
 };
+
+// Whether the sortie carries its party yet: once it does, climbers and fallen between them hold every
+// member, so they cannot both be empty -- a party with nobody in it is never sent.
+inline bool carriesParty(const Sortie &sortie)
+{
+    return !sortie.climbers.empty() || !sortie.fallen.empty();
+}
 
 #endif

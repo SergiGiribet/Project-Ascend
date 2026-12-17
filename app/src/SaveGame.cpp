@@ -137,7 +137,10 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
     }
 
     // Last of all. A sortie names a party by INDEX, so every [party] block has to have been read and
-    // turned into a real party before this one means anything.
+    // turned into a real party before this one means anything. Each is followed by the party it
+    // carries, if it carries one yet: a [climber] per member alive up there, then a [fallen] per
+    // member dead, in the order they fell. A sortie that does not carry it yet writes exactly what it
+    // did before there was anything to carry, essence included: none.
     for (const Sortie &s : state.sorties)
     {
         out << "\n[sortie]\n";
@@ -146,6 +149,8 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
         out << "floor " << s.floor << "\n";
         out << "departed " << s.departedAt << "\n";
         out << "seed " << s.seed << "\n";
+        if (carriesParty(s))
+            out << "essence " << s.essence << "\n";
 
         if (s.fs)
         {
@@ -198,6 +203,21 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
                 out << " " << textLine;
             out << "\n";
         }
+
+        for (const Unit &u : s.climbers)
+        {
+            out << "\n[climber]\n";
+            writeUnit(out, u);
+        }
+
+        // The grave as it was dug, and whose it is: that unit is still on the roster until the party is
+        // back, and the record alone does not say which one it was.
+        for (const Fallen &f : s.fallen)
+        {
+            out << "\n[fallen]\n";
+            out << "id " << f.unitId << "\n";
+            writeDeath(out, f.record);
+        }
     }
 }
 
@@ -218,6 +238,13 @@ struct PendingDeath
     std::string name, cause;
     int floor = 0, turn = 0;
     std::vector<std::string> skills;
+};
+
+// A [fallen] block: a death, and the id of the unit it belongs to.
+struct PendingFallen
+{
+    int id = 0;
+    PendingDeath death;
 };
 
 // A party is read as a name and a list of ids, and only turned into a real one once the
@@ -343,8 +370,9 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
     if (!in)
         return false;
 
-    PendingUnit pending;
+    PendingUnit pending;   // a [unit], or a [climber]: the same fields
     PendingDeath dying;
+    PendingFallen falling;
     PendingCamp onCamp;
     PendingParty onParty;
     PendingFloor onFloor;
@@ -354,6 +382,15 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
                        // the floor state: its block opens with the "mission" line, which creates
                        // fs and picks the alternative every field after it is written into.
     std::string section;
+
+    // The sortie a [climber] or [fallen] block belongs to: the last one read, which saveGame writes
+    // right before them.
+    auto lastSortie = [&]() -> Sortie &
+    {
+        if (state.sorties.empty())
+            throw std::runtime_error("Save file has a [" + section + "] block before any [sortie]");
+        return state.sorties.back();
+    };
 
     auto closeSection = [&]()
     {
@@ -381,6 +418,10 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
         {
             state.sorties.push_back(onSortie);
         }
+        else if (section == "climber")
+            lastSortie().climbers.push_back(buildUnit(pending));
+        else if (section == "fallen")
+            lastSortie().fallen.push_back(Fallen{falling.id, buildDeath(falling.death)});
         else if (section == "party")
         {
             int index = barracks.create(onParty.name);
@@ -439,6 +480,22 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             continue;
         }
 
+        if (line == "[climber]")
+        {
+            closeSection();
+            section = "climber";
+            pending = PendingUnit();
+            continue;
+        }
+
+        if (line == "[fallen]")
+        {
+            closeSection();
+            section = "fallen";
+            falling = PendingFallen();
+            continue;
+        }
+
         if (line == "[party]")
         {
             closeSection();
@@ -487,6 +544,21 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             continue;
         }
 
+        if (section == "climber")
+        {
+            readUnitField(pending, key, value);
+            continue;
+        }
+
+        if (section == "fallen")
+        {
+            if (key == "id")
+                falling.id = std::stoi(value);
+            else
+                readDeathField(falling.death, key, value);
+            continue;
+        }
+
         if (section == "camp")
         {
             if (key == "slots")
@@ -512,6 +584,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             else if (key == "floor")        onSortie.floor      = std::stoi(value);
             else if (key == "departed")     onSortie.departedAt = std::stoll(value);
             else if (key == "seed")         onSortie.seed       = static_cast<unsigned int>(std::stoul(value));
+            else if (key == "essence")      onSortie.essence    = std::stoi(value);
             else if (key == "chronicle")    onSortie.chronicle += value + "\n";
             else if (key == "mission")
             {

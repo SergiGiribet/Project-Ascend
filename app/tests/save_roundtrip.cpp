@@ -14,6 +14,10 @@
 //   1. loaded and saved again, it comes back byte for byte;
 //   2. damaged in one place, it fails with the same error it always has -- or, where the game has
 //      always put up with the damage, it loads and is saved again as written below.
+// Two saves go through both: one from before a sortie carried its party, with a sortie on its floor
+// that carries none, and one with a sortie that does -- essence, a [climber] and two [fallen], in an
+// order that is neither the party's nor the roster's -- followed by a second sortie that carries
+// nothing, so a block that went to the wrong sortie shows.
 #include "SaveGame.h"
 
 #include <fstream>
@@ -198,9 +202,182 @@ static std::string firstDifference(const std::string &expected, const std::strin
     }
 }
 
+// A party of three on its floor: Anselm still up there, worse for it, and Cass and Dov fallen, Dov
+// first. At home the roster still has all three as they left, and Berta's party has a sortie of its
+// own that has not entered yet. The rng line goes in between, as in goodSave.
+static const char *const CARRYING_BEFORE_RNG = R"(version 1
+essence 41
+lastSeen 5000
+highestFloor 3
+incursionCount 9
+nextUnitId 9
+
+[unit]
+id 2
+name Anselm Vey
+race 4
+level 2
+xp 30
+hp 160
+maxHp 160
+str 16
+con 14
+history Once a baker, from Low Harrow. They want to see the top.
+hook They dream of Odile, and wake up counting steps
+skills Reckless,Greedy
+injury One-Handed,3,0
+
+[unit]
+id 5
+name Berta
+race 1
+level 1
+xp 0
+hp 100
+maxHp 100
+str 10
+con 10
+history None.
+
+[unit]
+id 6
+name Cass
+race 2
+level 1
+xp 50
+hp 80
+maxHp 100
+str 11
+con 9
+history None.
+skills Boaster
+
+[unit]
+id 7
+name Dov
+race 3
+level 1
+xp 0
+hp 100
+maxHp 100
+str 10
+con 10
+history None.
+
+[death]
+name Odile Marsh
+floor 2
+cause taken by an accident too strange to explain
+turn 4
+skills Alert,Curious
+
+[floor]
+n 2
+type 1
+difficulty 50
+rounds 4
+
+[party]
+name The Long Way
+members 2,6,7
+
+[party]
+name Party 2
+members 5
+
+[camp]
+slots 1
+
+[sortie]
+number 8
+party 0
+floor 2
+departed 4000
+seed 77
+essence 7
+mission hold
+round 4
+failures 2
+cause crushed, and by something patient
+traitMod 0
+lastLine the line buckles
+)";
+
+static const char *const CARRYING_AFTER_RNG = R"(chronicle
+chronicle === Sortie 8: floor 2 ===
+chronicle   Dov falls on floor 2.
+
+[climber]
+id 2
+name Anselm Vey
+race 4
+level 3
+xp 12
+hp 9
+maxHp 170
+str 15
+con 12
+history Once a baker, from Low Harrow. They want to see the top.
+hook They dream of Odile, and wake up counting steps
+skills Greedy,Alert
+injury One-Handed,3,0
+injury Broken Ribs,2,3
+
+[fallen]
+id 7
+name Dov
+floor 2
+cause crushed, and by something patient
+turn 8
+
+[fallen]
+id 6
+name Cass
+floor 2
+cause crushed, and by something patient
+turn 8
+skills Alert
+
+[sortie]
+number 9
+party 1
+floor 1
+departed 4500
+seed 78
+)";
+
+static std::string carryingSave()
+{
+    std::mt19937 rng(77);
+    rng.discard(14);
+    std::ostringstream text;
+    text << CARRYING_BEFORE_RNG << "rng " << rng << "\n" << CARRYING_AFTER_RNG;
+    return text.str();
+}
+
+static int runDamaged(const std::string &good, const std::vector<Broken> &cases)
+{
+    int failures = 0;
+    for (const Broken &c : cases)
+    {
+        const std::string expected = c.error.empty() ? replaceOnce(good, c.line, c.resaved) : c.error;
+        const std::string got = roundTrip(replaceOnce(good, c.line, c.damaged));
+        if (got != expected)
+        {
+            std::cout << "  FAIL: \"" << c.line.substr(1) << "\" turned into \""
+                      << (c.damaged.empty() ? "" : c.damaged.substr(1)) << "\": "
+                      << firstDifference(expected, got) << std::endl;
+            ++failures;
+        }
+    }
+    std::cout << "  " << cases.size() << " damaged saves" << std::endl;
+    return failures;
+}
+
 int main()
 {
     const std::string good = goodSave();
+    const std::string carrying = carryingSave();
     int failures = 0;
 
     std::cout << "1. loaded and saved again" << std::endl;
@@ -208,6 +385,13 @@ int main()
     if (again != good)
     {
         std::cout << "  FAIL: it changed at " << firstDifference(good, again) << std::endl;
+        ++failures;
+    }
+    const std::string carriedAgain = roundTrip(carrying);
+    if (carriedAgain != carrying)
+    {
+        std::cout << "  FAIL: the sortie carrying its party changed at "
+                  << firstDifference(carrying, carriedAgain) << std::endl;
         ++failures;
     }
 
@@ -249,19 +433,25 @@ int main()
         {"\nrng ",                  "\nrng x",
          "runtime_error: Save file has an unreadable rng state", ""},
     };
-    for (const Broken &c : cases)
-    {
-        const std::string expected = c.error.empty() ? replaceOnce(good, c.line, c.resaved) : c.error;
-        const std::string got = roundTrip(replaceOnce(good, c.line, c.damaged));
-        if (got != expected)
-        {
-            std::cout << "  FAIL: \"" << c.line.substr(1) << "\" turned into \""
-                      << (c.damaged.empty() ? "" : c.damaged.substr(1)) << "\": "
-                      << firstDifference(expected, got) << std::endl;
-            ++failures;
-        }
-    }
-    std::cout << "  " << cases.size() << " damaged saves" << std::endl;
+    failures += runDamaged(good, cases);
+
+    std::cout << "3. the sortie carrying its party, damaged" << std::endl;
+    const std::vector<Broken> carried = {
+        {"\nessence 7",             "\nessence x",              "invalid_argument", ""},
+        {"\nessence 7",             "",                         "", "\nessence 0"},
+        {"\nxp 12",                 "\nxp x",                   "invalid_argument", ""},
+        {"\nhp 9",                  "",                         "", "\nhp 100"},
+        {"\ninjury Broken Ribs,2,3", "\ninjury Broken Ribs,x,3", "invalid_argument", ""},
+        {"\n[fallen]\nid 7",        "\n[fallen]\nid x",         "invalid_argument", ""},
+        {"\n[fallen]\nid 7",        "\n[fallen]",               "", "\n[fallen]\nid 0"},
+        {"\nturn 8\nskills Alert",  "\nturn x\nskills Alert",   "invalid_argument", ""},
+        {"\nturn 8\nskills Alert",  "\nturn 8\nskills Alert,",  "", "\nturn 8\nskills Alert"},
+        {"\n[camp]",                "\n[climber]\nid 3\n\n[camp]",
+         "runtime_error: Save file has a [climber] block before any [sortie]", ""},
+        {"\n[camp]",                "\n[fallen]\nid 3\n\n[camp]",
+         "runtime_error: Save file has a [fallen] block before any [sortie]", ""},
+    };
+    failures += runDamaged(carrying, carried);
 
     if (failures > 0)
     {
