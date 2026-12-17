@@ -12,7 +12,10 @@
 // A grid that never reaches a case proves nothing about it, so the run also counts the sorties
 // with a death, with a permanent injury, with essence found beyond a Retrieve's objective, and
 // with the floor taken and nobody left. The counts go to stderr, outside the diff, and any of
-// them at 0 makes it exit 1, which stops the script.
+// them at 0 makes it exit 1, which stops the script. Each case is counted on its own, not in
+// combination: of the sorties taken with nobody left, only one is a Retrieve, and it found no
+// extra, so this grid cannot see a Retrieve's extra lost when nobody is back.
+// tests/taken_by_nobody.cpp does, and has to keep passing alongside this one.
 //
 // incursionCount is NOT printed: when a sortie gets its number is the game's business. The number
 // itself is, in the heading and on the graves.

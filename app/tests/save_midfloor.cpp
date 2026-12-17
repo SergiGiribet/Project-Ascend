@@ -28,8 +28,9 @@
 //     keep the outcome and this split has to read it from there.
 //
 // What the saves went through is counted too, and the test fails if any count is 0: mid-floor with
-// somebody already dead, with a permanent injury, with extra essence found on a Retrieve and not
-// paid yet; and, with the floor over, taken with nobody left.
+// somebody already dead, with a permanent injury taken on this floor, with extra essence found on a
+// Retrieve and not paid yet; with the floor over, taken with nobody left; and, at any split, with
+// a unit carrying two or more permanent injuries.
 //
 // And the chronicle's own rules, checked on the same runs:
 //   - no advanceSortie call writes to std::cout, neither the ones that return Ongoing nor the one
@@ -39,9 +40,9 @@
 //   - the chronicle comes back from the save byte for byte, and a sortie with none writes no key;
 //   - with two sorties out at once, each gets its own chronicle back (a small world of its own).
 //
-// The grid follows equivalence.cpp (same world builder), smaller: every mission, three
-// difficulties around parity plus the LAST_LEGS row, SEEDS seeds, and every split point of every
-// sortie.
+// The grid follows equivalence.cpp (the same world builder, plus two injuries: see buildWorld),
+// smaller: every mission, three difficulties around parity plus the LAST_LEGS row, SEEDS seeds, and
+// every split point of every sortie.
 #include "Incursion.h"
 #include "Generator.h"
 #include "SaveGame.h"
@@ -50,6 +51,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <sstream>
 
 static const char *typeName(ObjectiveType t)
@@ -80,7 +82,15 @@ struct Case
 // in state.sorties -- where saveGame looks for it. The first unit on the roster stays at home and
 // the rest join the party from the last to the first, so neither who is in it nor their order can
 // be read off the roster.
-static void buildWorld(const Case &c, GameState &state, Roster &roster, Barracks &barracks)
+//
+// One thing equivalence.cpp does not do: the first unit in the party sets out with two permanent
+// injuries already, two different ones, so every save holds a unit whose injuries have a "which"
+// and an "in what order". Without it, a save with two injuries on one unit needed a lucky draw of
+// the rng, and a change in the builder made the only one there was go away. They are only
+// recorded (addInjury), not applied (applyInjury): no stat changes and no rng draw, so every
+// sortie plays exactly as it would without them.
+static void buildWorld(const Case &c, const std::vector<Injury> &injuries,
+                       GameState &state, Roster &roster, Barracks &barracks)
 {
     std::mt19937 genRng(static_cast<unsigned int>(c.seed * 7919 + c.percent));
     Generator gen("resources", genRng);
@@ -104,6 +114,10 @@ static void buildWorld(const Case &c, GameState &state, Roster &roster, Barracks
     }
     for (int i = partySize; i > 0; --i)
         barracks.assign(roster.units().at(i).getId(), 0, roster);
+    Unit &scarred = roster.findUnitById(barracks.at(0).getMembersIds().front());
+    const size_t bank = injuries.size();
+    scarred.addInjury(injuries.at(static_cast<size_t>(c.seed) % bank));
+    scarred.addInjury(injuries.at(static_cast<size_t>(c.seed + 5) % bank));
 
     int expected = 0;
     for (int id : barracks.at(0).getMembersIds())
@@ -150,7 +164,8 @@ struct Run
 
     // What the world held at the moment it was saved. All false if it never was.
     bool savedDead = false;
-    bool savedInjury = false;
+    bool savedInjury = false;     // a unit with more permanent injuries than it set out with
+    bool savedTwoInjuries = false; // a unit with two or more, so which and in what order matter
     bool savedExtra = false;      // a Retrieve with essence found beyond the objective
     bool savedTakenByNobody = false; // the floor over and taken, and the party empty
 };
@@ -171,7 +186,10 @@ static Run play(const Case &c, int stopAfter,
     GameState state;
     Roster roster;
     Barracks barracks;
-    buildWorld(c, state, roster, barracks);
+    buildWorld(c, injuries, state, roster, barracks);
+    std::map<int, size_t> injuriesAtStart;
+    for (const Unit &u : roster.units())
+        injuriesAtStart[u.getId()] = u.getInjuries().size();
     std::vector<Postings::Moved> moved;
     Postings postings = Postings::fromSave(std::move(barracks), TrainingCamp(), state, moved);
 
@@ -183,7 +201,10 @@ static Run play(const Case &c, int stopAfter,
         {
             run.savedDead = !state.necropolis.empty();
             for (const Unit &u : roster.units())
-                run.savedInjury = run.savedInjury || !u.getInjuries().empty();
+            {
+                run.savedInjury = run.savedInjury || u.getInjuries().size() > injuriesAtStart.at(u.getId());
+                run.savedTwoInjuries = run.savedTwoInjuries || u.getInjuries().size() >= 2;
+            }
             if (const std::optional<FloorState> &fs = state.sorties.at(0).fs)
                 if (const RetrieveState *rs = std::get_if<RetrieveState>(&fs->mission))
                     run.savedExtra = rs->extra > 0;
@@ -322,7 +343,7 @@ int main()
     int controls = 0, controlsBroken = 0;
     int splits = 0, splitsBroken = 0;
     int overs = 0, oversBroken = 0;
-    int savedDead = 0, savedInjury = 0, savedExtra = 0, savedTakenByNobody = 0;
+    int savedDead = 0, savedInjury = 0, savedExtra = 0, savedTakenByNobody = 0, savedTwoInjuries = 0;
     int calls = 0, endings = 0, loudOngoing = 0, loudLast = 0;
     int earlyRecords = 0, chroniclesBroken = 0, chroniclesLost = 0;
     bool reported = false;
@@ -347,6 +368,7 @@ int main()
                     const Run split = play(c, stop, encounters, injuries);
                     const bool sameText = split.printed == whole.printed;
                     if (!split.chronicleSaved) ++chroniclesBroken;
+                    if (split.savedTwoInjuries) ++savedTwoInjuries;
                     const bool sameWorld = split.finalSave == whole.finalSave;
                     const bool ok = sameText && sameWorld;
 
@@ -393,9 +415,11 @@ int main()
               << " match" << std::endl;
     std::cout << "floor over (saved before the party is back): " << overs - oversBroken << " of " << overs
               << " match" << std::endl;
-    std::cout << "mid-floor saves with somebody dead: " << savedDead << ", with a permanent injury: "
+    std::cout << "mid-floor saves with somebody dead: " << savedDead << ", with a new permanent injury: "
               << savedInjury << ", with extra essence: " << savedExtra << std::endl;
     std::cout << "floor-over saves taken with nobody left: " << savedTakenByNobody << std::endl;
+    std::cout << "saves with a unit carrying 2+ injuries: " << savedTwoInjuries << " of "
+              << controls + splits + overs << std::endl;
 
     std::cout << "advanceSortie calls that print: " << loudOngoing << " of " << calls - endings
               << " Ongoing, " << loudLast << " of " << endings << " that end the floor" << std::endl;
@@ -436,7 +460,8 @@ int main()
         std::cout << "FAIL: no sortie was ever stopped mid-floor, the case is not exercised" << std::endl;
         return 1;
     }
-    if (savedDead == 0 || savedInjury == 0 || savedExtra == 0 || savedTakenByNobody == 0)
+    if (savedDead == 0 || savedInjury == 0 || savedExtra == 0 || savedTakenByNobody == 0
+        || savedTwoInjuries == 0)
     {
         std::cout << "FAIL: no save went through one of the cases counted above, so it proves nothing about it"
                   << std::endl;
