@@ -1,5 +1,6 @@
 #include "SaveGame.h"
 
+#include <algorithm>
 #include <fstream>
 #include <stdexcept>
 #include <sstream>
@@ -364,6 +365,55 @@ static Report buildReport(const PendingReport &p)
     return r;
 }
 
+// The party a sortie carries has to be one returnSortie can bring home: every climber a unit on the
+// roster, once; every fallen a unit on the roster, once, not also up there alive, and one of the
+// party that went. Anything else would write a unit back twice, or bury one who stays alive at home,
+// or one who never went -- so the save is refused instead of guessed at. It runs once every block is
+// in, so the order the [climber] and [fallen] blocks were written in does not matter.
+static void checkCarriedParty(const Sortie &sortie, const Roster &roster, const Barracks &barracks)
+{
+    const std::string where = " in sortie " + std::to_string(sortie.number);
+    auto climbersWith = [&](int id)
+    {
+        return std::count_if(sortie.climbers.begin(), sortie.climbers.end(),
+                             [id](const Unit &u) { return u.getId() == id; });
+    };
+    auto fallenWith = [&](int id)
+    {
+        return std::count_if(sortie.fallen.begin(), sortie.fallen.end(),
+                             [id](const Fallen &f) { return f.unitId == id; });
+    };
+    static const std::vector<int> nobody;
+    const std::vector<int> &members = sortie.partyIndex >= 0 && sortie.partyIndex < barracks.count()
+                                          ? barracks.at(sortie.partyIndex).getMembersIds()
+                                          : nobody;
+
+    for (const Unit &u : sortie.climbers)
+    {
+        if (!roster.contains(u.getId()))
+            throw std::runtime_error("Save file has a [climber] block for a unit not on the roster: "
+                                     + std::to_string(u.getId()));
+        if (climbersWith(u.getId()) > 1)
+            throw std::runtime_error("Save file has two [climber] blocks for unit "
+                                     + std::to_string(u.getId()) + where);
+    }
+    for (const Fallen &f : sortie.fallen)
+    {
+        if (!roster.contains(f.unitId))
+            throw std::runtime_error("Save file has a [fallen] block for a unit not on the roster: "
+                                     + std::to_string(f.unitId));
+        if (fallenWith(f.unitId) > 1)
+            throw std::runtime_error("Save file has two [fallen] blocks for unit "
+                                     + std::to_string(f.unitId) + where);
+        if (climbersWith(f.unitId) > 0)
+            throw std::runtime_error("Save file has unit " + std::to_string(f.unitId)
+                                     + " as both a [climber] and a [fallen]" + where);
+        if (std::find(members.begin(), members.end(), f.unitId) == members.end())
+            throw std::runtime_error("Save file has a [fallen] block for unit " + std::to_string(f.unitId)
+                                     + ", who is not in the sortie's party" + where);
+    }
+}
+
 bool loadGame(const std::string &path, GameState &state, Roster &roster,
               Barracks &barracks, TrainingCamp &camp)
 {
@@ -423,15 +473,11 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             lastSortie().climbers.push_back(buildUnit(pending));
         else if (section == "fallen")
         {
-            // The unit is still on the roster until the party is back, and returnSortie takes it off
-            // by this id. A grave that names nobody there would be inscribed while its unit stayed
-            // alive at home, so the save is refused instead of guessed at.
+            // returnSortie takes the unit off the roster by this id; without one the grave belongs
+            // to nobody. Who the id names is checked with the rest of the party (checkCarriedParty).
             Sortie &sortie = lastSortie();
             if (!falling.hasId)
                 throw std::runtime_error("Save file has a [fallen] block without an id");
-            if (!roster.contains(falling.id))
-                throw std::runtime_error("Save file has a [fallen] block for a unit not on the roster: "
-                                         + std::to_string(falling.id));
             sortie.fallen.push_back(Fallen{falling.id, buildDeath(falling.death)});
         }
         else if (section == "party")
@@ -704,6 +750,9 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
     for (Sortie &s : state.sorties)
         if (s.number == 0)
             s.number = ++state.incursionCount;
+
+    for (const Sortie &s : state.sorties)
+        checkCarriedParty(s, roster, barracks);
 
     return true;
 }
