@@ -137,6 +137,8 @@ void printSorties(const GameState &state, const Barracks &barracks);
 // Post: Prints one line per party currently inside the tower -- which party, which floor, and how
 //       long until they are due -- or nothing at all when none are out. This is the only place the
 //       player is told that a sortie exists, so it runs before the menu, every time.
+//       It reads nothing of what has happened up there (fs, chronicle, climbers, fallen, essence):
+//       home waits for the party to be back to hear of it (decided 2026-12-16).
 
 bool partyIsAway(const GameState &state, int partyIndex);
 // Pre: None.

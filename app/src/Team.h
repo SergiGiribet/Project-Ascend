@@ -56,11 +56,13 @@ public:
     // Post: Removes from the team any members whose ids are no longer present in the roster.
 
     // Display ------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-    void printTeam(const Roster &roster) const;
-    // Pre: Every id in the team must be present in roster (the class invariant).
+    void printTeam(const Roster &roster, const std::vector<int> &awayIds) const;
+    // Pre: Every id in the team must be present in roster (the class invariant). awayIds holds the
+    //      units in the tower right now (awayUnitIds); empty for a party known to be at home.
     // Post: Prints a header with the party name and its size, then one line per member
     //       (resolved through the roster) plus its hook as an indented sub-line. An empty party
     //       still prints its name: with several parties, WHICH one is empty is the information.
+    //       A member in awayIds gets towerLine instead of its figures, as on the roster.
 
 private:
     // Only Barracks may add a member: it frees the unit from any other party first, which is what

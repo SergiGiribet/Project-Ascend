@@ -1,0 +1,365 @@
+// What home shows of a party in the tower. NOT part of the game build (tasks.json compiles main.cpp and
+// src/*.cpp only); it builds its own worlds in memory and never reads or writes app/save.txt. From the
+// repo root, with build/ (ignored by git) as the scratch directory:
+//
+//   mkdir -p build/home_text && cp -r app/resources build/home_text/
+//   g++ -std=c++17 -Wall -Wextra -Wpedantic -I app/src app/tests/home_text.cpp app/src/*.cpp -o build/home_text/home_text
+//   (cd build/home_text && ./home_text)
+//
+// Exit 0 and "PASS" is the pass. It also writes home_text_screens.txt next to itself: the home screens
+// at the first step where somebody has fallen and the floor is still going, colour codes left out.
+//
+// The rule (decided 2026-12-16): home does not know what has happened up there until the party is
+// back. So, for as long as a sortie is out:
+//   - in the lists (the roster, the parties) each of its members is one line with no figures,
+//     "[3] Beatrice (2*) [Party 1, in the tower]";
+//   - the unit's sheet is the unit as it left, under "In the tower. This is how they left.";
+//   - one who has fallen up there looks exactly like one who is still alive;
+//   - printSorties says nothing of what has happened up there.
+// The test plays real sorties step by step (advanceSortie) and, after every step until returnSortie,
+// prints every home screen that shows a unit or a sortie. Each must be byte for byte what it was when
+// the party had been sent and had not yet entered, and must have the shape above. It counts the steps
+// with somebody fallen, with a copy up there that no longer matches home and with essence waiting;
+// any of them at 0 means the case was not reached, and it fails.
+//
+// The printers take who is in the tower only from step 5 on. The shims below call them the new way
+// when that compiles and the old way when it does not, so the same file builds against the sources
+// from before (4f159ec) and fails there on the text, not on the build. The int and the long make the
+// first overload the better match when it compiles.
+#include "Incursion.h"
+#include "Utils.h"
+
+#include <algorithm>
+#include <fstream>
+#include <iostream>
+#include <set>
+#include <sstream>
+
+static int failures = 0;
+
+static void check(bool ok, const std::string &what)
+{
+    if (!ok)
+    {
+        std::cout << "  FAIL: " << what << std::endl;
+        ++failures;
+    }
+}
+
+template <typename F>
+static std::string captured(F fn)
+{
+    std::streambuf *old = std::cout.rdbuf();
+    std::ostringstream sink;
+    std::cout.rdbuf(sink.rdbuf());
+    fn();
+    std::cout.rdbuf(old);
+    return sink.str();
+}
+
+// The shims -------------------------------------------------------------------------------------------
+template <typename R>
+static auto listRoster(const R &roster, const Barracks &b, const std::vector<int> &away, int)
+    -> decltype(roster.printRoster(b.memberTags(), {}, {}, away), void())
+{
+    roster.printRoster(b.memberTags(), {}, {}, away);
+}
+
+template <typename R>
+static void listRoster(const R &roster, const Barracks &b, const std::vector<int> &, long)
+{
+    roster.printRoster(b.memberTags(), {}, {});
+}
+
+template <typename B>
+static auto listParties(const B &barracks, const Roster &roster, const std::vector<int> &away, int)
+    -> decltype(barracks.printAll(roster, away), void())
+{
+    barracks.printAll(roster, away);
+}
+
+template <typename B>
+static void listParties(const B &barracks, const Roster &roster, const std::vector<int> &, long)
+{
+    barracks.printAll(roster);
+}
+
+template <typename U>
+static auto sheet(const U &unit, bool inTower, int) -> decltype(unit.printUnit(inTower), void())
+{
+    unit.printUnit(inTower);
+}
+
+template <typename U>
+static void sheet(const U &unit, bool, long)
+{
+    unit.printUnit();
+}
+
+// The world -------------------------------------------------------------------------------------------
+static Unit makeUnit(int id, const std::string &name, int race, int hp, int strength)
+{
+    Unit unit(id);
+    unit.setName(name);
+    unit.setRace(race);
+    unit.setStats(Stats(hp, 100, strength, strength));
+    return unit;
+}
+
+// Home and Bea stay at home in the Bench; Party 1 climbs. Two of the four climbers are on their last
+// legs, so somebody falls with the floor still going. Ciro carries a hook and an injury, the two
+// things a list line used to add after the figures.
+struct World
+{
+    GameState state;
+    Roster roster;
+    Barracks barracks;
+
+    explicit World(unsigned seed)
+    {
+        const int bench = barracks.create("Bench");
+        const int party = barracks.create("Party 1");
+        roster.addUnit(makeUnit(1, "Home", 1, 100, 10));
+        Unit ciro = makeUnit(4, "Ciro", 3, 100, 30);
+        ciro.setHook("They dream of Odile, and wake up counting steps");
+        ciro.addInjury(Injury{"One-Handed", 3, 0});
+        const std::vector<Unit> climbers = {makeUnit(2, "Aldo", 2, 20, 30), makeUnit(3, "Beatrice", 2, 20, 30),
+                                            ciro, makeUnit(5, "Dina", 4, 100, 30)};
+        for (const Unit &u : climbers)
+        {
+            roster.addUnit(u);
+            barracks.assign(u.getId(), party, roster);
+        }
+        roster.addUnit(makeUnit(6, "Bea", 1, 60, 12));
+        barracks.assign(1, bench, roster);
+        state.floorObjectives[3] = Objective{ObjectiveType::Hold, 260, 5};
+        state.essence = 12;
+        state.incursionCount = 6;
+        Sortie sortie;
+        sortie.number = ++state.incursionCount;
+        sortie.partyIndex = party;
+        sortie.floor = 3;
+        sortie.departedAt = 0; // long ago: printSorties says "any time now" whatever the clock
+        sortie.seed = seed;
+        state.sorties.push_back(sortie);
+    }
+
+    Sortie &sortie() { return state.sorties.at(0); }
+    Team &party() { return barracks.at(1); }
+};
+
+// Every home screen that shows a unit or a sortie, as main.cpp calls it (the camp is left out: a unit in
+// the camp is never in a party, so never in the tower).
+static std::string homeScreens(const World &w)
+{
+    const std::vector<int> away = awayUnitIds(w.state, w.barracks);
+    return captured([&] {
+        std::cout << "== sorties" << std::endl;
+        printSorties(w.state, w.barracks);
+        std::cout << "== essence " << w.state.essence << ", record " << w.state.highestFloor << ", on the roster "
+                  << w.roster.size() << std::endl;
+        std::cout << "== roster" << std::endl;
+        listRoster(w.roster, w.barracks, away, 0);
+        std::cout << "== parties" << std::endl;
+        listParties(w.barracks, w.roster, away, 0);
+        for (const Unit &u : w.roster.units())
+        {
+            std::cout << "== sheet " << u.getId() << std::endl;
+            sheet(u, unitIsAway(w.state, w.barracks, u.getId()), 0);
+        }
+        std::cout << "== necropolis" << std::endl;
+        w.state.necropolis.print();
+    });
+}
+
+static std::vector<std::string> linesOf(const std::string &text)
+{
+    std::vector<std::string> lines;
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line))
+        lines.push_back(line);
+    return lines;
+}
+
+static std::string withoutColour(const std::string &text)
+{
+    std::string out;
+    for (size_t i = 0; i < text.size(); ++i)
+    {
+        if (text[i] == '\x1b')
+        {
+            while (i < text.size() && text[i] != 'm')
+                ++i;
+            continue;
+        }
+        out += text[i];
+    }
+    return out;
+}
+
+// The block of the screens that starts at "== <name>" and ends before the next "== ".
+static std::vector<std::string> section(const std::string &screens, const std::string &name)
+{
+    std::vector<std::string> out;
+    bool in = false;
+    for (const std::string &line : linesOf(screens))
+    {
+        if (line.rfind("== ", 0) == 0)
+        {
+            in = line == "== " + name;
+            continue;
+        }
+        if (in)
+            out.push_back(line);
+    }
+    return out;
+}
+
+static bool has(const std::vector<std::string> &lines, const std::string &line)
+{
+    return std::find(lines.begin(), lines.end(), line) != lines.end();
+}
+
+// The shape the rule asks for, checked on one set of screens.
+static void checkShape(const World &w, const std::string &screens, const std::string &when)
+{
+    const std::vector<std::string> roster = section(screens, "roster");
+    const std::vector<std::string> parties = section(screens, "parties");
+    for (int id : w.barracks.at(1).getMembersIds())
+    {
+        const Unit &u = w.roster.findUnitById(id);
+        const std::string line = "  [" + std::to_string(id) + "] " + u.getName() + " (" + std::to_string(u.getRace())
+                                 + "*) [Party 1, in the tower]";
+        check(has(roster, COLOR_CYAN + line + COLOR_RESET), when + ": the roster has no \"" + line + "\"");
+        check(has(parties, line), when + ": the parties have no \"" + line + "\"");
+
+        // The sheet: the unit as it left, with the line that says so after its name.
+        const std::vector<std::string> card = section(screens, "sheet " + std::to_string(id));
+        std::vector<std::string> atHome = linesOf(captured([&] { sheet(u, false, 0); }));
+        atHome.insert(atHome.begin() + std::min<size_t>(2, atHome.size()), "  In the tower. This is how they left.");
+        check(card == atHome, when + ": the sheet of " + u.getName() + " is not the unit as it left under the line");
+    }
+    for (const std::string &line : roster)
+        if (line.find("in the tower") != std::string::npos)
+            check(line.find(" - ") == std::string::npos && line.find('{') == std::string::npos,
+                  when + ": a roster line of a unit in the tower carries figures: " + withoutColour(line));
+    for (const std::string &line : parties)
+        if (line.find("in the tower") != std::string::npos)
+            check(line.find(" - ") == std::string::npos, when + ": a party line of a unit in the tower carries figures: "
+                                                             + line);
+    // Ciro's hook stays under his line: words he left with, not a figure.
+    const std::vector<std::string>::const_iterator ciro =
+        std::find(parties.begin(), parties.end(), "  [4] Ciro (3*) [Party 1, in the tower]");
+    check(ciro != parties.end() && ciro + 1 != parties.end()
+              && *(ciro + 1) == "        They dream of Odile, and wake up counting steps",
+          when + ": Ciro's hook is not under his line in the parties");
+    // Those at home keep their figures, their tag and a sheet with no word of the tower.
+    for (const int id : {1, 6})
+        check(!has(section(screens, "sheet " + std::to_string(id)), "  In the tower. This is how they left."),
+              when + ": the sheet of unit " + std::to_string(id) + ", at home, says they are in the tower");
+    check(has(roster, COLOR_CYAN + std::string("  [1] Home (1*) - Lv 1 - HP 100/100 - XP 0 [Bench]") + COLOR_RESET),
+          when + ": Home's roster line changed");
+    check(has(roster, "  [6] Bea (1*) - Lv 1 - HP 60/100 - XP 0"), when + ": Bea's roster line changed");
+    check(has(parties, "  [1] Home (1*) - Lv 1 - HP 100/100 - XP 0"), when + ": Home's party line changed");
+}
+
+// Figures of the copies up there that home has no business showing: a level, an XP or an HP that no unit
+// at home has.
+static void checkNoCopyFigures(const World &w, const std::string &screens, const std::string &when)
+{
+    std::set<std::string> homeFigures;
+    for (const Unit &u : w.roster.units())
+    {
+        homeFigures.insert("Level " + std::to_string(u.getLevel()) + " ");
+        homeFigures.insert("XP " + std::to_string(u.getExperience()));
+        homeFigures.insert("HP " + std::to_string(u.getStats().getHealth()) + "/"
+                           + std::to_string(u.getStats().getMaxHealth()));
+    }
+    for (const Unit &c : w.state.sorties.at(0).climbers)
+    {
+        const std::string figures[] = {"Level " + std::to_string(c.getLevel()) + " ",
+                                       "XP " + std::to_string(c.getExperience()),
+                                       "HP " + std::to_string(c.getStats().getHealth()) + "/"
+                                           + std::to_string(c.getStats().getMaxHealth())};
+        for (const std::string &f : figures)
+            if (!homeFigures.count(f))
+                check(screens.find(f) == std::string::npos,
+                      when + ": \"" + f + "\", " + c.getName() + "'s figure up there, is shown at home");
+    }
+    const int pending = w.state.sorties.at(0).essence;
+    if (pending > 0)
+        check(screens.find("essence " + std::to_string(w.state.essence + pending)) == std::string::npos
+                  && screens.find("essence " + std::to_string(pending) + ",") == std::string::npos,
+              when + ": the essence waiting up there is shown at home");
+}
+
+static bool copyChanged(const World &w)
+{
+    for (const Unit &c : w.state.sorties.at(0).climbers)
+    {
+        const Unit &h = w.roster.findUnitById(c.getId());
+        if (c.getLevel() != h.getLevel() || c.getExperience() != h.getExperience()
+            || c.getStats().getHealth() != h.getStats().getHealth()
+            || c.getStats().getMaxHealth() != h.getStats().getMaxHealth())
+            return true;
+    }
+    return false;
+}
+
+int main()
+{
+    const std::vector<Encounter> encounters = loadEncounters("resources/encounters.txt");
+    const std::vector<Injury> injuries = loadInjuries("resources/injuries.txt");
+
+    const unsigned SEEDS = 200;
+    int steps = 0, withFallen = 0, withAllFallen = 0, withCopyChanged = 0, withEssence = 0;
+    std::string dumped;
+    for (unsigned seed = 0; seed < SEEDS; ++seed)
+    {
+        World w(seed);
+        const std::string sent = homeScreens(w);
+        checkShape(w, sent, "seed " + std::to_string(seed) + ", sent");
+
+        StepResult result = StepResult::Ongoing;
+        for (int calls = 0; result == StepResult::Ongoing && calls < 100; ++calls)
+        {
+            result = advanceSortie(w.sortie(), w.party(), w.roster, w.state, encounters, injuries);
+            // Still up there, whatever the result, until returnSortie.
+            const std::string now = homeScreens(w);
+            const std::string when = "seed " + std::to_string(seed) + ", step " + std::to_string(calls + 1);
+            ++steps;
+            if (!w.sortie().fallen.empty())
+                ++withFallen;
+            if (w.sortie().climbers.empty())
+                ++withAllFallen;
+            if (copyChanged(w))
+                ++withCopyChanged;
+            if (w.sortie().essence > 0)
+                ++withEssence;
+            check(now == sent, when + ": home changed while the party is up there");
+            checkNoCopyFigures(w, now, when);
+            if (dumped.empty() && result == StepResult::Ongoing && !w.sortie().fallen.empty())
+                dumped = "seed " + std::to_string(seed) + ", step " + std::to_string(calls + 1) + ", "
+                         + std::to_string(w.sortie().fallen.size()) + " fallen up there\n" + withoutColour(now);
+        }
+        check(result != StepResult::Ongoing, "seed " + std::to_string(seed) + ": the floor never ended");
+    }
+    std::ofstream("home_text_screens.txt") << dumped;
+
+    std::cout << "  " << steps << " steps checked: " << withFallen << " with somebody fallen, " << withAllFallen
+              << " with all of them, " << withCopyChanged << " with a copy that no longer matches home, "
+              << withEssence << " with essence waiting" << std::endl;
+    check(withFallen > 0, "nobody fell up there: the case is not reached");
+    check(withAllFallen > 0, "no party fell whole up there: the case is not reached");
+    check(withCopyChanged > 0, "no copy up there ever differed from home: the case is not reached");
+    check(withEssence > 0, "no essence ever waited up there: the case is not reached");
+
+    if (failures > 0)
+    {
+        std::cout << "FAIL (" << failures << ")" << std::endl;
+        return 1;
+    }
+    std::cout << "PASS" << std::endl;
+    return 0;
+}

@@ -79,10 +79,11 @@ public:
     //       Empty parties are kept: a party that lost everyone is information, not garbage.
 
     // Display ----------------------------------------------------------------------------------
-    void printAll(const Roster &roster) const;
-    // Pre: Every id in every party must be present in roster (the class invariant).
+    void printAll(const Roster &roster, const std::vector<int> &awayIds) const;
+    // Pre: Every id in every party must be present in roster (the class invariant). awayIds holds
+    //      the units in the tower right now (awayUnitIds).
     // Post: Prints each party in index order, numbered as the menus number them, or a notice if
-    //       no party exists.
+    //       no party exists. Members in awayIds are printed as Team::printTeam prints them.
 
 private:
     std::vector<Team> teams_;

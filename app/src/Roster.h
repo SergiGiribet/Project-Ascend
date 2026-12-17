@@ -69,18 +69,28 @@ public:
     //       until the party is back. Permanent injuries are never healed, by either path.
 
     // Display --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-    void printRoster(const std::map<int, std::string> &partyTags, const std::vector<int> &trainerIds, const std::vector<int> &traineeIds) const;
-    // Pre: None
+    void printRoster(const std::map<int, std::string> &partyTags, const std::vector<int> &trainerIds,
+                     const std::vector<int> &traineeIds, const std::vector<int> &awayIds) const;
+    // Pre: awayIds holds the units in the tower right now (awayUnitIds), each of them in partyTags.
     // Post: Prints one line per unit, or a notice if the roster is empty. Each unit is colored
     //       and tagged by its current role (mutually exclusive, checked in this order): id
     //       present in partyTags -> cyan, tagged with THAT party's name, so the screen says which
     //       party a unit belongs to and not merely that it belongs to one; else in trainerIds ->
     //       magenta "[trainer]"; else in traineeIds -> blue "[trainee]"; otherwise printed plain.
     //       Any permanent injuries are appended in red as "{name (-cost), ...}".
+    //       A unit in awayIds gets towerLine instead, in cyan: no figures and no injuries. What home
+    //       has of it is how it left, and what has happened to it since is up there until the party
+    //       is back -- the fallen among them look exactly like the living (decided 2026-12-16).
 
 private:
     std::vector<Unit> units_;
     // Invariant: every unit in this vector is alive; ids are unique within the collection.
 };
+
+std::string towerLine(const Unit &unit, const std::string &partyName);
+// Pre: None.
+// Post: Returns the line a list gives a unit whose party is in the tower, without colour or newline:
+//       "  [3] Beatrice (2*) [Party 1, in the tower]". The same in every list, and for the living and
+//       the fallen alike: home does not know which is which until the party is back.
 
 #endif // ROSTER_H

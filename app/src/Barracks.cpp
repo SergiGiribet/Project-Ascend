@@ -71,7 +71,7 @@ void Barracks::disband(int index)
     teams_.erase(teams_.begin() + index);
 }
 
-void Barracks::printAll(const Roster &roster) const
+void Barracks::printAll(const Roster &roster, const std::vector<int> &awayIds) const
 {
     if (teams_.empty())
     {
@@ -81,7 +81,7 @@ void Barracks::printAll(const Roster &roster) const
     for (size_t i = 0; i < teams_.size(); i++)
     {
         std::cout << i + 1 << ". ";
-        teams_[i].printTeam(roster);
+        teams_[i].printTeam(roster, awayIds);
     }
 }
 

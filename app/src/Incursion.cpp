@@ -982,7 +982,7 @@ void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster
     {
         std::cout << "They come back down still carrying their wounds. Only rest away from"
                   << " the tower will mend them." << std::endl;
-        team.printTeam(roster);
+        team.printTeam(roster, {}); // they are back: the figures are theirs again
     }
 }
 
@@ -1011,7 +1011,7 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
     }
 
     std::cout << std::endl;
-    team.printTeam(roster);
+    team.printTeam(roster, {}); // a party in the tower is never sent again (main checks partyIsAway)
 
     int startFloor = 1;
     if (state.highestFloor > 0)

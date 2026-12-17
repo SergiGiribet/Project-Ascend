@@ -94,14 +94,14 @@ void ViewMenu()
 
 // Asks which party to act on. Returns its index, or -1 if the player backs out or names
 // one that does not exist -- callers print nothing extra and simply do nothing.
-int pickParty(const Barracks &barracks, const Roster &roster)
+int pickParty(const Barracks &barracks, const Roster &roster, const GameState &state)
 {
     if (barracks.count() == 0)
     {
         std::cout << "No parties formed yet." << std::endl;
         return -1;
     }
-    barracks.printAll(roster);
+    barracks.printAll(roster, awayUnitIds(state, barracks));
     std::cout << "Which party? (number, 0 to cancel)" << std::endl;
     int number = readChoice();
     if (number < 1 || number > barracks.count())
@@ -253,7 +253,7 @@ int main()
                 {
                     Unit newUnit = gen.generateUnit(state.nextUnitId++, state.necropolis, tier);
                     roster.addUnit(newUnit);
-                    newUnit.printUnit();
+                    newUnit.printUnit(false); // just summoned: at home
                 }
                 break;
             }
@@ -269,7 +269,7 @@ int main()
                     case 1:
                     {
                         std::cout << std::endl;
-                        int partyIndex = pickParty(postings.barracks(), roster);
+                        int partyIndex = pickParty(postings.barracks(), roster, state);
                         if (partyIndex < 0)
                             break;
                         if (partyIsAway(state, partyIndex))
@@ -278,7 +278,8 @@ int main()
                             break;
                         }
                         std::cout << "Who joins " << postings.barracks().at(partyIndex).getName() << "? (unit id)" << std::endl;
-                        roster.printRoster(postings.barracks().memberTags(), postings.camp().trainerIds(), postings.camp().traineeIds());
+                        roster.printRoster(postings.barracks().memberTags(), postings.camp().trainerIds(), postings.camp().traineeIds(),
+                                           awayUnitIds(state, postings.barracks()));
                         int selectedUnitId = readChoice();
                         if (unitIsAway(state, postings.barracks(), selectedUnitId))
                         {
@@ -303,7 +304,7 @@ int main()
                     case 2:
                     {
                         std::cout << std::endl;
-                        int partyIndex = pickParty(postings.barracks(), roster);
+                        int partyIndex = pickParty(postings.barracks(), roster, state);
                         if (partyIndex < 0)
                             break;
                         if (partyIsAway(state, partyIndex))
@@ -312,16 +313,16 @@ int main()
                             break;
                         }
                         std::cout << "Who leaves " << postings.barracks().at(partyIndex).getName() << "? (unit id)" << std::endl;
-                        postings.barracks().at(partyIndex).printTeam(roster);
+                        postings.barracks().at(partyIndex).printTeam(roster, awayUnitIds(state, postings.barracks()));
                         int selectedUnitId = readChoice();
                         postings.removeFromParty(partyIndex, selectedUnitId);
-                        postings.barracks().at(partyIndex).printTeam(roster);
+                        postings.barracks().at(partyIndex).printTeam(roster, awayUnitIds(state, postings.barracks()));
                         break;
                     }
                     case 3:
                     {
                         std::cout << std::endl;
-                        postings.barracks().printAll(roster);
+                        postings.barracks().printAll(roster, awayUnitIds(state, postings.barracks()));
                         break;
                     }
                     case 4:
@@ -343,7 +344,7 @@ int main()
                             std::cout << "The last party cannot be disbanded." << std::endl;
                             break;
                         }
-                        int partyIndex = pickParty(postings.barracks(), roster);
+                        int partyIndex = pickParty(postings.barracks(), roster, state);
                         if (partyIndex < 0)
                             break;
                         if (partyIsAway(state, partyIndex))
@@ -383,7 +384,8 @@ int main()
                     {
                         std::cout << std::endl;
                         std::cout << "Who joins the camp as a trainer? (unit id)" << std::endl;
-                        roster.printRoster(postings.barracks().memberTags(), postings.camp().trainerIds(), postings.camp().traineeIds());
+                        roster.printRoster(postings.barracks().memberTags(), postings.camp().trainerIds(), postings.camp().traineeIds(),
+                                           awayUnitIds(state, postings.barracks()));
                         postings.camp().print(roster);
                         int selectedUnitId = readChoice();
                         if (unitIsAway(state, postings.barracks(), selectedUnitId))
@@ -406,7 +408,8 @@ int main()
                     case 2:
                     {
                         std::cout << std::endl;
-                        roster.printRoster(postings.barracks().memberTags(), postings.camp().trainerIds(), postings.camp().traineeIds());
+                        roster.printRoster(postings.barracks().memberTags(), postings.camp().trainerIds(), postings.camp().traineeIds(),
+                                           awayUnitIds(state, postings.barracks()));
                         postings.camp().print(roster);
                         std::cout << "Under which trainer? (trainer id)" << std::endl;
                         int trainerId = readChoice();
@@ -504,7 +507,7 @@ int main()
                     {
                     case 1:
                     {
-                        int partyIndex = pickParty(postings.barracks(), roster);
+                        int partyIndex = pickParty(postings.barracks(), roster, state);
                         if (partyIndex < 0)
                             break;
                         if (partyIsAway(state, partyIndex))
@@ -521,7 +524,8 @@ int main()
                     {
                         std::cout << std::endl;
                         std::cout << "Who goes up to look? (unit id)" << std::endl;
-                        roster.printRoster(postings.barracks().memberTags(), postings.camp().trainerIds(), postings.camp().traineeIds());
+                        roster.printRoster(postings.barracks().memberTags(), postings.camp().trainerIds(), postings.camp().traineeIds(),
+                                           awayUnitIds(state, postings.barracks()));
                         int scoutId = readChoice();
                         if (unitIsAway(state, postings.barracks(), scoutId))
                         {
@@ -554,7 +558,8 @@ int main()
             case 8:
             {
                 std::cout << std::endl;
-                roster.printRoster(postings.barracks().memberTags(), postings.camp().trainerIds(), postings.camp().traineeIds());
+                roster.printRoster(postings.barracks().memberTags(), postings.camp().trainerIds(), postings.camp().traineeIds(),
+                                   awayUnitIds(state, postings.barracks()));
                 ViewMenu();
                 choice = readChoice();
                 switch (choice)
@@ -568,7 +573,7 @@ int main()
                         if (inspectedId == 0)
                             break;
                         if (roster.contains(inspectedId))
-                            roster.findUnitById(inspectedId).printUnit();
+                            roster.findUnitById(inspectedId).printUnit(unitIsAway(state, postings.barracks(), inspectedId));
                         else
                             std::cout << "No one by that id is on the roster." << std::endl;
                     } while (true);

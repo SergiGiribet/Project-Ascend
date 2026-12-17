@@ -210,11 +210,13 @@ public:
     // Post: Returns true if the unit's health is greater than zero, indicating that the unit is alive; otherwise, returns false.
 
     // Display ------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-    void printUnit() const;
-    // Pre: None
+    void printUnit(bool inTower) const;
+    // Pre: inTower says whether the unit's party is in the tower right now (unitIsAway).
     // Post: Prints the unit card (name, race, level, XP, stats, traits, story and hook if any)
     //       framed by dashed lines. Permanent injuries, if any, print on a red "Injuries:" line
-    //       with each injury's stat cost.
+    //       with each injury's stat cost. If inTower, the line after the name reads "In the tower.
+    //       This is how they left.": the card is the unit as home has it, which is as it left, for
+    //       the living and the fallen alike until the party is back (decided 2026-12-16).
 };
 
 #endif
