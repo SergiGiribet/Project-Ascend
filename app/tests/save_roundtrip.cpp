@@ -496,6 +496,9 @@ int main()
         // Cass, of The Long Way, is neither up there nor fallen.
         {"\n[fallen]\nid 6\nname Cass\nfloor 2\ncause crushed, and by something patient\nturn 8\nskills Alert", "",
          "runtime_error: Save file has no [climber] or [fallen] block for unit 6 of the sortie's party in sortie 8", ""},
+        // Sortie 9 sent with The Long Way, who are already up there in sortie 8.
+        {"\nnumber 9\nparty 1",     "\nnumber 9\nparty 0",
+         "runtime_error: Save file has two sorties for party 0: sortie 8 and sortie 9", ""},
         {"\nturn 8\nskills Alert",  "\nturn x\nskills Alert",   "invalid_argument", ""},
         {"\nturn 8\nskills Alert",  "\nturn 8\nskills Alert,",  "", "\nturn 8\nskills Alert"},
         {"\n[camp]",                "\n[climber]\nid 3\n\n[camp]",

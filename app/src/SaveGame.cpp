@@ -425,6 +425,21 @@ static void checkCarriedParty(const Sortie &sortie, const Roster &roster, const 
                                      + std::to_string(id) + " of the sortie's party" + where);
 }
 
+// A party is in the tower at most once: main sends none that partyIsAway, catchUp takes every sortie
+// of a party off the list together, and disbandParty shifts the indices of the others without ever
+// making two meet. Two sorties naming one party would bring the same units home twice, so the save
+// is refused. The party is named as the save writes it, by its index.
+static void checkOneSortiePerParty(const std::vector<Sortie> &sorties)
+{
+    for (size_t i = 0; i < sorties.size(); ++i)
+        for (size_t j = i + 1; j < sorties.size(); ++j)
+            if (sorties[i].partyIndex == sorties[j].partyIndex)
+                throw std::runtime_error("Save file has two sorties for party "
+                                         + std::to_string(sorties[i].partyIndex) + ": sortie "
+                                         + std::to_string(sorties[i].number) + " and sortie "
+                                         + std::to_string(sorties[j].number));
+}
+
 bool loadGame(const std::string &path, GameState &state, Roster &roster,
               Barracks &barracks, TrainingCamp &camp)
 {
@@ -762,6 +777,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
         if (s.number == 0)
             s.number = ++state.incursionCount;
 
+    checkOneSortiePerParty(state.sorties);
     for (const Sortie &s : state.sorties)
         checkCarriedParty(s, roster, barracks);
 
