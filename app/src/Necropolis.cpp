@@ -5,9 +5,14 @@
 
 Necropolis::Necropolis() : records_() {}
 
+DeathRecord makeDeathRecord(const Unit &unit, int floor, const std::string &cause, int turn)
+{
+    return {unit.getName(), floor, cause, turn, unit.getSkills()};
+}
+
 void Necropolis::addDeath(const Unit &unit, int floor, const std::string &cause, int turn)
 {
-    records_.push_back({unit.getName(), floor, cause, turn, unit.getSkills()});
+    records_.push_back(makeDeathRecord(unit, floor, cause, turn));
 }
 
 void Necropolis::addRecord(const DeathRecord &record)

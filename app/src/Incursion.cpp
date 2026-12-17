@@ -5,6 +5,7 @@
 #include "FloorState.h"
 #include "Postings.h"
 
+#include <cstddef>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -207,33 +208,54 @@ static const int PUSH_FATIGUE = 10;
 static const int EXPOSURE_CAUGHT = 100;
 static const int MARCH_PER_FLOOR = 15;
 
-static int teamPower(const Team &team, const Roster &roster)
+// A party as the floor sees it: a copy of each member, in the party's order. Up there it is the
+// sortie's own (Sortie::climbers), so nothing a step does reaches the roster at home.
+using Party = std::vector<Unit>;
+
+// The party as it stands at home right now, copied.
+static Party partyOf(const Team &team, const Roster &roster)
+{
+    Party party;
+    for (int id : team.getMembersIds())
+        party.push_back(roster.findUnitById(id));
+    return party;
+}
+
+// Where that unit stands in the party. Every caller has just taken the id from the party itself.
+static size_t indexOf(const Party &party, int unitId)
+{
+    for (size_t i = 0; i < party.size(); ++i)
+        if (party[i].getId() == unitId)
+            return i;
+    throw std::logic_error("No one with id " + std::to_string(unitId) + " is up there.");
+}
+
+static int teamPower(const Party &party)
 {
     int power = 0;
-    for (int id : team.getMembersIds())
+    for (const Unit &u : party)
     {
-        const Stats s = roster.findUnitById(id).getStats();
+        const Stats s = u.getStats();
         power += s.getStrength() + s.getConstitution();
     }
     return power;
 }
 
-static int teamFit(const Team &team, const Roster &roster, ObjectiveType type)
+static int teamFit(const Party &party, ObjectiveType type)
 {
     int fit = 0;
-    for (int id : team.getMembersIds())
+    for (const Unit &u : party)
     {
-        fit += traitFit(type, roster.findUnitById(id).getSkills());
+        fit += traitFit(type, u.getSkills());
     }
     return fit;
 }
 
-static int floorRoll(const Team &team, const Roster &roster, ObjectiveType type,
-                     int traitMod, int danger, std::mt19937 &rng)
+static int floorRoll(const Party &party, ObjectiveType type, int traitMod, int danger, std::mt19937 &rng)
 {
     const int span = luckSpan(danger);
     std::uniform_int_distribution<int> luck(-span, span);
-    return teamPower(team, roster) + teamFit(team, roster, type) + traitMod + luck(rng);
+    return teamPower(party) + teamFit(party, type) + traitMod + luck(rng);
 }
 
 static Objective objectiveFor(int floor, GameState &state, std::mt19937 &rng)
@@ -244,15 +266,14 @@ static Objective objectiveFor(int floor, GameState &state, std::mt19937 &rng)
     return it->second;
 }
 
-static void awardFloor(int floor, const Team &team, Roster &roster, GameState &state,
-                       std::ostream &out)
+// The floor pays the party up there. Home gets the essence, and sees the experience, when they are back.
+static void awardFloor(Sortie &sortie, std::ostream &out)
 {
-    state.essence += floor;
-    out << "  The floor yields " << floor << " essence." << std::endl;
-    for (int id : team.getMembersIds())
-        if (roster.findUnitById(id).addExperience(floor * 10) > 0)
-            out << "  " << roster.findUnitById(id).getName() << " reaches level "
-                << roster.findUnitById(id).getLevel() << "!" << std::endl;
+    sortie.essence += sortie.floor;
+    out << "  The floor yields " << sortie.floor << " essence." << std::endl;
+    for (Unit &u : sortie.climbers)
+        if (u.addExperience(sortie.floor * 10) > 0)
+            out << "  " << u.getName() << " reaches level " << u.getLevel() << "!" << std::endl;
 }
 
 static void printForecast(int power, int danger)
@@ -299,14 +320,14 @@ static int scoutRisk(const Unit &scout, const Objective &objective)
     return std::max(SCOUT_RISK_MIN, std::min(SCOUT_RISK_MAX, risk));
 }
 
-static int pickWeightedVictim(const Team &team, const Roster &roster, std::mt19937 &rng)
+// Returns where the victim stands in the party, not their id.
+static size_t pickWeightedVictim(const Party &party, std::mt19937 &rng)
 {
-    const std::vector<int> &ids = team.getMembersIds();
     std::vector<int> weights;
-    weights.reserve(ids.size());
-    for (int id : ids)
+    weights.reserve(party.size());
+    for (const Unit &u : party)
     {
-        const std::vector<std::string> &skills = roster.findUnitById(id).getSkills();
+        const std::vector<std::string> &skills = u.getSkills();
         int weight = 1;
         int dir = riskDirection(skills);
         if (dir > 0)
@@ -316,15 +337,15 @@ static int pickWeightedVictim(const Team &team, const Roster &roster, std::mt199
         weights.push_back(weight);
     }
     std::discrete_distribution<int> dist(weights.begin(), weights.end());
-    return ids[dist(rng)];
+    return static_cast<size_t>(dist(rng));
 }
 
-static int incidentChance(int floor, const Team &team, const Roster &roster)
+static int incidentChance(int floor, const Party &party)
 {
     int chance = BASE_INCIDENT_CHANCE + static_cast<int>(floor * DEPTH_INCREMENT);
-    for (int id : team.getMembersIds())
+    for (const Unit &u : party)
     {
-        const std::vector<std::string> &skills = roster.findUnitById(id).getSkills();
+        const std::vector<std::string> &skills = u.getSkills();
         int dir = riskDirection(skills);
         if (dir > 0)
             chance += 5;
@@ -342,15 +363,14 @@ static const IncidentFlavor &pickIncidentFlavor(const Unit &victim, std::mt19937
     return pool[dist(rng)];
 }
 
-static bool pushesOn(const Team &team, const Roster &roster, bool found, int passes,
-                     std::mt19937 &rng)
+static bool pushesOn(const Party &party, bool found, int passes, std::mt19937 &rng)
 {
     int urge = found ? PUSH_BASE_FOUND : PUSH_BASE_SEARCHING;
     urge -= passes * PUSH_FATIGUE;
 
-    for (int id : team.getMembersIds())
+    for (const Unit &u : party)
     {
-        const std::vector<std::string> &skills = roster.findUnitById(id).getSkills();
+        const std::vector<std::string> &skills = u.getSkills();
         if (hasTrait(skills, "Greedy"))
             urge += PUSH_GREEDY;
         if (hasTrait(skills, "Curious"))
@@ -373,12 +393,32 @@ static const std::string &traitVoice(const Unit &u, int floor)
     return skills[static_cast<size_t>(u.getId() + floor) % skills.size()];
 }
 
-static bool hurt(int unitId, Team &team, Roster &roster, GameState &state,
-                 const std::vector<Injury> &injuries, const Sortie &sortie, const std::string &cause,
-                 int dmgMin, int dmgMax, std::mt19937 &rng, std::ostream &out)
+// One of the party falls up there. The grave is dug now, from the copy as it is at this moment -- the
+// traits it has now, not the ones it left with -- and waits in the sortie, behind the ones who fell
+// before, until the party is back: at home the unit is still on the roster until then.
+// Returns whether anyone is left standing.
+static bool fall(Sortie &sortie, size_t index, const std::string &cause, std::ostream &out)
+{
+    const Unit &victim = sortie.climbers[index];
+    sortie.fallen.push_back(Fallen{victim.getId(),
+                                   makeDeathRecord(victim, sortie.floor, cause, sortie.number)});
+    sortie.climbers.erase(sortie.climbers.begin() + static_cast<std::ptrdiff_t>(index));
+
+    if (sortie.climbers.empty())
+    {
+        out << std::endl;
+        out << "The tower claims them all. No one returns." << std::endl;
+        return false;
+    }
+    return true;
+}
+
+// Hurts the member at `index` of the party up there. Returns whether anyone is left standing.
+static bool hurt(size_t index, Sortie &sortie, const std::vector<Injury> &injuries,
+                 const std::string &cause, int dmgMin, int dmgMax, std::mt19937 &rng, std::ostream &out)
 {
     std::uniform_int_distribution<int> dmg(dmgMin, dmgMax);
-    Unit &victim = roster.findUnitById(unitId);
+    Unit &victim = sortie.climbers[index];
     victim.takeDamage(dmg(rng));
 
     out << "  " << victim.getName();
@@ -393,16 +433,7 @@ static bool hurt(int unitId, Team &team, Roster &roster, GameState &state,
             out << ", " << traitVoice(victim, sortie.floor) << " to the end,";
         out << " falls on floor " << sortie.floor << "." << std::endl;
 
-        state.necropolis.addDeath(victim, sortie.floor, cause, sortie.number);
-        roster.removeUnitById(unitId);
-        team.purgeDeadMembers(roster);
-
-        if (team.getMembersIds().empty())
-        {
-            out << std::endl;
-            out << "The tower claims them all. No one returns." << std::endl;
-            return false;
-        }
+        return fall(sortie, index, cause, out);
     }
     else
     {
@@ -417,23 +448,25 @@ static bool hurt(int unitId, Team &team, Roster &roster, GameState &state,
     return true;
 }
 
-static bool woundOne(Team &team, Roster &roster, GameState &state,
-                     const std::vector<Injury> &injuries, const Sortie &sortie, const std::string &cause,
+static bool woundOne(Sortie &sortie, const std::vector<Injury> &injuries, const std::string &cause,
                      int dmgMin, int dmgMax, std::mt19937 &rng, std::ostream &out)
 {
-    int victimId = pickWeightedVictim(team, roster, rng);
-    return hurt(victimId, team, roster, state, injuries, sortie, cause, dmgMin, dmgMax, rng, out);
+    size_t victim = pickWeightedVictim(sortie.climbers, rng);
+    return hurt(victim, sortie, injuries, cause, dmgMin, dmgMax, rng, out);
 }
 
-static void loseFloor(const Sortie &sortie, Team &team, Roster &roster, GameState &state,
-                      const std::vector<Injury> &injuries, const std::string &cause,
+// Every member is hurt once, in the party's order as it stood when the floor was lost: the ids are
+// taken first, so a death on the way does not skip the next one.
+static void loseFloor(Sortie &sortie, const std::vector<Injury> &injuries, const std::string &cause,
                       int danger, std::mt19937 &rng, std::ostream &out)
 {
-    std::vector<int> ids = team.getMembersIds();
+    std::vector<int> ids;
+    for (const Unit &u : sortie.climbers)
+        ids.push_back(u.getId());
 
     for (int id : ids)
     {
-        if (!hurt(id, team, roster, state, injuries, sortie, cause, danger / 6, danger / 3, rng, out))
+        if (!hurt(indexOf(sortie.climbers, id), sortie, injuries, cause, danger / 6, danger / 3, rng, out))
             return;
     }
     out << "  They give up the floor and fall back." << std::endl;
@@ -513,18 +546,18 @@ static long long dueAt(const Sortie &sortie)
 // their own -- so something we wanted was quietly dead for two days. It belongs to every clearing
 // and not to one kind of it: you won, and on the way out something happened anyway.
 // Always returns true: the floor WAS taken, whatever it cost afterwards.
-static bool clearFloor(const Sortie &sortie, Team &team, Roster &roster, GameState &state,
-                       const std::vector<Injury> &injuries, std::mt19937 &rng, std::ostream &out)
+static bool clearFloor(Sortie &sortie, const std::vector<Injury> &injuries, std::mt19937 &rng,
+                       std::ostream &out)
 {
-    awardFloor(sortie.floor, team, roster, state, out);
+    awardFloor(sortie, out);
 
-    int chance = incidentChance(sortie.floor, team, roster);
+    int chance = incidentChance(sortie.floor, sortie.climbers);
     std::uniform_int_distribution<int> incidentRoll(1, 100);
-    if (team.getMembersIds().empty() || incidentRoll(rng) > chance)
+    if (sortie.climbers.empty() || incidentRoll(rng) > chance)
         return true;
 
-    int victimId = pickWeightedVictim(team, roster, rng);
-    Unit &victim = roster.findUnitById(victimId);
+    size_t index = pickWeightedVictim(sortie.climbers, rng);
+    Unit &victim = sortie.climbers[index];
     const IncidentFlavor &flavor = pickIncidentFlavor(victim, rng);
 
     std::uniform_int_distribution<int> fatalRoll(1, 100);
@@ -549,15 +582,7 @@ static bool clearFloor(const Sortie &sortie, Team &team, Roster &roster, GameSta
 
     out << "  " << victim.getName() << " falls on floor " << sortie.floor << ", "
         << flavor.cause << "." << std::endl;
-    state.necropolis.addDeath(victim, sortie.floor, flavor.cause, sortie.number);
-    roster.removeUnitById(victimId);
-    team.purgeDeadMembers(roster);
-
-    if (team.getMembersIds().empty())
-    {
-        out << std::endl;
-        out << "The tower claims them all. No one returns." << std::endl;
-    }
+    fall(sortie, index, flavor.cause, out);
     return true;
 }
 
@@ -566,12 +591,11 @@ static bool clearFloor(const Sortie &sortie, Team &team, Roster &roster, GameSta
 // the way in can hurt anyone; that starts with the first step. These are the floor's first rolls
 // and their order (encounter, coin, actor) is fixed: move one and every sortie after it plays
 // differently.
-static FloorState enterFloor(int floor, const Objective &objective, const Team &team,
-                             const Roster &roster, const GameState &state,
-                             const std::vector<Encounter> &encounters, std::mt19937 &rng,
-                             std::ostream &out)
+static FloorState enterFloor(int floor, const Objective &objective, const Party &party,
+                             const GameState &state, const std::vector<Encounter> &encounters,
+                             std::mt19937 &rng, std::ostream &out)
 {
-    int fit = teamFit(team, roster, objective.type);
+    int fit = teamFit(party, objective.type);
     int danger = objective.difficulty;
     int traitMod = 0;
 
@@ -585,13 +609,12 @@ static FloorState enterFloor(int floor, const Objective &objective, const Team &
     if (rep != state.floorReports.end() && rep->second.sawObjective && rep->second.claimed.type != objective.type)
         out << "  " << describeMisreport(rep->second) << std::endl;
 
-    std::vector<std::pair<int, const TraitEvent *>> candidates;
-    for (int id : team.getMembersIds())
+    std::vector<std::pair<const Unit *, const TraitEvent *>> candidates;
+    for (const Unit &u : party)
     {
-        const Unit &u = roster.findUnitById(id);
         for (const TraitEvent &ev : DAMAGE_TRAIT_EVENTS)
             if (hasTrait(u.getSkills(), ev.trait))
-                candidates.push_back({id, &ev});
+                candidates.push_back({&u, &ev});
     }
 
     if (!candidates.empty())
@@ -602,7 +625,7 @@ static FloorState enterFloor(int floor, const Objective &objective, const Team &
             auto selected = candidates[std::uniform_int_distribution<size_t>(0, candidates.size() - 1)(rng)];
             const TraitEvent *event = selected.second;
 
-            const Unit &actor = roster.findUnitById(selected.first);
+            const Unit &actor = *selected.first;
             out << "  " << actor.getName() << ", " << event->trait << " as ever, "
                 << pickRandom(event->deeds, rng) << "." << std::endl;
 
@@ -642,14 +665,13 @@ static FloorState enterFloor(int floor, const Objective &objective, const Team &
 // must come from enterFloor for this same objective; calling again after Cleared or Lost is a
 // bug. The rng draws keep the order resolveFloor made them in -- move one and every sortie after
 // it changes.
-static StepResult stepHold(const Sortie &sortie, const Objective &objective, Team &team, Roster &roster,
-                           GameState &state, const std::vector<Injury> &injuries,
+static StepResult stepHold(Sortie &sortie, const Objective &objective, const std::vector<Injury> &injuries,
                            FloorState &fs, HoldState &hs, std::mt19937 &rng, std::ostream &out)
 {
     int danger = objective.difficulty;
 
     int round = hs.round;
-    int roll = floorRoll(team, roster, objective.type, fs.traitMod, danger, rng);
+    int roll = floorRoll(sortie.climbers, objective.type, fs.traitMod, danger, rng);
 
     if (roll >= danger)
     {
@@ -663,8 +685,7 @@ static StepResult stepHold(const Sortie &sortie, const Objective &objective, Tea
         out << "  Round " << round << ": " << fs.lastLine
             << "." << std::endl;
         ++hs.failures;
-        if (!woundOne(team, roster, state, injuries, sortie, fs.cause,
-                      HOLD_DMG_MIN, HOLD_DMG_MAX, rng, out))
+        if (!woundOne(sortie, injuries, fs.cause, HOLD_DMG_MIN, HOLD_DMG_MAX, rng, out))
         {
             return StepResult::Lost;
         }
@@ -677,26 +698,25 @@ static StepResult stepHold(const Sortie &sortie, const Objective &objective, Tea
     if (hs.failures * 2 > objective.rounds)
     {
         out << "  They are pushed off the floor." << std::endl;
-        loseFloor(sortie, team, roster, state, injuries, fs.cause, danger, rng, out);
+        loseFloor(sortie, injuries, fs.cause, danger, rng, out);
         return StepResult::Lost;
     }
 
     out << (hs.failures == 0 ? "  The line never broke."
                              : "  The line held, and it cost them.")
         << std::endl;
-    return clearFloor(sortie, team, roster, state, injuries, rng, out)
+    return clearFloor(sortie, injuries, rng, out)
                ? StepResult::Cleared
                : StepResult::Lost;
 }
 
-static StepResult stepSlay(const Sortie &sortie, const Objective &objective, Team &team,
-                           Roster &roster, GameState &state, const std::vector<Injury> &injuries,
+static StepResult stepSlay(Sortie &sortie, const Objective &objective, const std::vector<Injury> &injuries,
                            FloorState &fs, SlayState &ss, std::mt19937 &rng, std::ostream &out)
 {
     int danger = objective.difficulty;
     int enemyHpStart = danger * 3 / 2;
 
-    int roll = floorRoll(team, roster, objective.type, fs.traitMod, danger, rng);
+    int roll = floorRoll(sortie.climbers, objective.type, fs.traitMod, danger, rng);
     int margin = roll - danger;
 
     if (margin >= 0)
@@ -722,8 +742,7 @@ static StepResult stepSlay(const Sortie &sortie, const Objective &objective, Tea
         fs.lastLine = pickRandom(bank, rng, fs.lastLine);
         out << "  " << fs.lastLine << "." << std::endl;
 
-        if(!woundOne(team, roster, state, injuries, sortie, fs.cause, 
-                     SLAY_DMG_MIN, SLAY_DMG_MAX, rng, out))
+        if(!woundOne(sortie, injuries, fs.cause, SLAY_DMG_MIN, SLAY_DMG_MAX, rng, out))
         {
             return StepResult::Lost;
         }
@@ -735,14 +754,14 @@ static StepResult stepSlay(const Sortie &sortie, const Objective &objective, Tea
     if(ss.enemyHp > 0)
     {
         out << "  " << describeSurvivor(ss.enemyHp, enemyHpStart) << std::endl;
-        loseFloor(sortie, team, roster, state, injuries, fs.cause, danger, rng, out);
+        loseFloor(sortie, injuries, fs.cause, danger, rng, out);
         return StepResult::Lost;
     }
 
     out << (ss.failures == 0 ? "  It falls without landing a blow."
                              : "  It falls, and they have paid for it.")
         << std::endl;
-    return clearFloor(sortie, team, roster, state, injuries, rng, out)
+    return clearFloor(sortie, injuries, rng, out)
                 ? StepResult::Cleared
                 : StepResult::Lost;
 }
@@ -751,10 +770,9 @@ static StepResult stepSlay(const Sortie &sortie, const Objective &objective, Tea
 // whoever leads decides whether to push on. Closes the floor in the same call when they are caught,
 // when they stop, or when the floor takes the last of them -- and in that last case the floor is
 // lost even if the thing was already found: nobody is left to carry it out.
-static StepResult stepRetrieve(const Sortie &sortie, const Objective &objective, Team &team, Roster &roster,
-                               GameState &state, const std::vector<Injury> &injuries,
-                               FloorState &fs, RetrieveState &rs, std::mt19937 &rng,
-                               std::ostream &out)
+static StepResult stepRetrieve(Sortie &sortie, const Objective &objective,
+                               const std::vector<Injury> &injuries, FloorState &fs, RetrieveState &rs,
+                               std::mt19937 &rng, std::ostream &out)
 {
     int danger = objective.difficulty;
     std::uniform_int_distribution<int> notice(1, 100);
@@ -762,7 +780,7 @@ static StepResult stepRetrieve(const Sortie &sortie, const Objective &objective,
     rs.passes++;
     rs.exposure += EXPOSURE_STEP;
 
-    if (floorRoll(team, roster, objective.type, fs.traitMod, danger, rng) >= danger)
+    if (floorRoll(sortie.climbers, objective.type, fs.traitMod, danger, rng) >= danger)
     {
         if (!rs.found)
         {
@@ -786,7 +804,7 @@ static StepResult stepRetrieve(const Sortie &sortie, const Objective &objective,
     if (rs.exposure >= EXPOSURE_CAUGHT)
     {
         out << "  They stayed too long. What lives here comes for them." << std::endl;
-        loseFloor(sortie, team, roster, state, injuries, fs.cause, danger, rng, out);
+        loseFloor(sortie, injuries, fs.cause, danger, rng, out);
         return StepResult::Lost;
     }
 
@@ -794,12 +812,12 @@ static StepResult stepRetrieve(const Sortie &sortie, const Objective &objective,
     {
         fs.lastLine = pickRandom(RETRIEVE_NOTICED, rng, fs.lastLine);
         out << "  " << fs.lastLine << "." << std::endl;
-        if (!hurt(pickWeightedVictim(team, roster, rng), team, roster, state,
-                  injuries, sortie, fs.cause, danger / 6, danger / 3, rng, out))
+        if (!hurt(pickWeightedVictim(sortie.climbers, rng), sortie, injuries, fs.cause,
+                  danger / 6, danger / 3, rng, out))
             return StepResult::Lost;
     }
 
-    if (pushesOn(team, roster, rs.found, rs.passes, rng))
+    if (pushesOn(sortie.climbers, rs.found, rs.passes, rng))
         return StepResult::Ongoing;
 
     if (!rs.found)
@@ -811,11 +829,11 @@ static StepResult stepRetrieve(const Sortie &sortie, const Objective &objective,
 
     if (rs.extra > 0)
     {
-        state.essence += rs.extra;
+        sortie.essence += rs.extra;
         out << "  They come out with more than they came for: " << rs.extra
             << " essence." << std::endl;
     }
-    return clearFloor(sortie, team, roster, state, injuries, rng, out)
+    return clearFloor(sortie, injuries, rng, out)
                ? StepResult::Cleared
                : StepResult::Lost;
 }
@@ -823,14 +841,13 @@ static StepResult stepRetrieve(const Sortie &sortie, const Objective &objective,
 // Plays ONE round of a Rescue: the party gains ground on the captive, or is held and someone is
 // hurt. Closes the floor in the same call when they reach the captive, when the rounds run out
 // (the captive's clock, fixed: they arrive in time or they do not), or when nobody is left.
-static StepResult stepRescue(const Sortie &sortie, const Objective &objective, Team &team, Roster &roster,
-                             GameState &state, const std::vector<Injury> &injuries,
+static StepResult stepRescue(Sortie &sortie, const Objective &objective, const std::vector<Injury> &injuries,
                              FloorState &fs, RescueState &rs, std::mt19937 &rng, std::ostream &out)
 {
     int danger = objective.difficulty;
     int reach = danger / 4; // a party at parity covers this about half the time; a weaker one does not
 
-    int margin = floorRoll(team, roster, objective.type, fs.traitMod, danger, rng) - danger;
+    int margin = floorRoll(sortie.climbers, objective.type, fs.traitMod, danger, rng) - danger;
     bool arrived = false;
 
     if (margin > 0)
@@ -844,8 +861,7 @@ static StepResult stepRescue(const Sortie &sortie, const Objective &objective, T
     {
         fs.lastLine = pickRandom(RESCUE_HELD, rng, fs.lastLine);
         out << "  " << fs.lastLine << "." << std::endl;
-        if (!woundOne(team, roster, state, injuries, sortie, fs.cause,
-                      HOLD_DMG_MIN, HOLD_DMG_MAX, rng, out))
+        if (!woundOne(sortie, injuries, fs.cause, HOLD_DMG_MIN, HOLD_DMG_MAX, rng, out))
         {
             return StepResult::Lost;
         }
@@ -862,41 +878,41 @@ static StepResult stepRescue(const Sortie &sortie, const Objective &objective, T
     }
 
     out << "  They reach the captive and cut them loose." << std::endl;
-    return clearFloor(sortie, team, roster, state, injuries, rng, out)
+    return clearFloor(sortie, injuries, rng, out)
                ? StepResult::Cleared
                : StepResult::Lost;
 }
 
-static StepResult stepFloor(const Sortie &sortie, const Objective &objective, Team &team, Roster &roster,
-                            GameState &state, const std::vector<Injury> &injuries,
+static StepResult stepFloor(Sortie &sortie, const Objective &objective, const std::vector<Injury> &injuries,
                             FloorState &fs, std::mt19937 &rng, std::ostream &out)
 {
     return std::visit(overloaded{
-        [&](HoldState &hs) { return stepHold(sortie, objective, team, roster, state, injuries, fs, hs, rng, out); },
-        [&](SlayState &ss) { return stepSlay(sortie, objective, team, roster, state, injuries, fs, ss, rng, out); },
-        [&](RetrieveState &rs) { return stepRetrieve(sortie, objective, team, roster, state, injuries, fs, rs, rng, out); },
-        [&](RescueState &rs) { return stepRescue(sortie, objective, team, roster, state, injuries, fs, rs, rng, out); },
+        [&](HoldState &hs) { return stepHold(sortie, objective, injuries, fs, hs, rng, out); },
+        [&](SlayState &ss) { return stepSlay(sortie, objective, injuries, fs, ss, rng, out); },
+        [&](RetrieveState &rs) { return stepRetrieve(sortie, objective, injuries, fs, rs, rng, out); },
+        [&](RescueState &rs) { return stepRescue(sortie, objective, injuries, fs, rs, rng, out); },
     }, fs.mission);
 }
 
-// Opens the sortie: seeds its rng, writes the heading to `out` and enters the floor. The order is
-// resolveSortie's from before 6c-2 and must stay so: objectiveFor may draw, and enterFloor's draws
-// come after it.
-// Pre: sortie.fs is empty -- the party has not entered yet -- and `team` is the party it names.
+// Opens the sortie: seeds its rng, writes the heading to `out` and enters the floor, with the party
+// the sortie carries. The objective is read with at(): launchSortie put it there, and the state is
+// not ours to add to. Before, this was objectiveFor, which only draws when the floor has none -- so
+// for every sortie a launch made, the rolls are the same ones in the same order.
+// Pre: sortie.fs is empty -- the party has not entered yet -- and the sortie carries its party.
 // Post: sortie.fs holds the floor as enterFloor opened it, and sortie.rng carries on from there.
-//       team and roster are const: entering cannot hurt anyone.
-static void enterSortie(Sortie &sortie, const Team &team, const Roster &roster, GameState &state,
+//       Entering cannot hurt anyone.
+static void enterSortie(Sortie &sortie, const GameState &state,
                         const std::vector<Encounter> &encounters, std::ostream &out)
 {
     sortie.rng.seed(sortie.seed);
-    Objective objective = objectiveFor(sortie.floor, state, sortie.rng);
+    const Objective &objective = state.floorObjectives.at(sortie.floor);
 
     out << std::endl;
     out << "=== Sortie " << sortie.number << ": floor " << sortie.floor
         << " ===" << std::endl;
     out << std::endl;
 
-    sortie.fs = enterFloor(sortie.floor, objective, team, roster, state, encounters, sortie.rng, out);
+    sortie.fs = enterFloor(sortie.floor, objective, sortie.climbers, state, encounters, sortie.rng, out);
 }
 
 // Plays ONE step of a sortie already on its floor.
@@ -907,42 +923,58 @@ static void enterSortie(Sortie &sortie, const Team &team, const Roster &roster, 
 // This is the seam. A step, and everything it calls, writes to `out` as it goes and never to
 // std::cout: that is what lets a sortie play with nobody watching a console (2d-6). advanceSortie
 // passes a stream that ends up in sortie.chronicle, and returnSortie is the one that prints it.
-static StepResult stepSortie(Sortie &sortie, Team &team, Roster &roster, GameState &state,
+static StepResult stepSortie(Sortie &sortie, const GameState &state,
                              const std::vector<Injury> &injuries, std::ostream &out)
 {
     const Objective &objective = state.floorObjectives.at(sortie.floor);
-    return stepFloor(sortie, objective, team, roster, state, injuries,
-                     sortie.fs.value(), sortie.rng, out);
+    return stepFloor(sortie, objective, injuries, sortie.fs.value(), sortie.rng, out);
 }
 
-StepResult advanceSortie(Sortie &sortie, Team &team, Roster &roster, GameState &state,
+StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster, const GameState &state,
                          const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries)
 {
+    // The copy is taken once, as they go in, and from then on the floor only ever sees the copy.
+    // A sortie from a save older than the copy, already on its floor, takes it at its next step: in
+    // those builds the steps played on the roster itself, so the roster is where the party stands.
+    if (!carriesParty(sortie))
+        sortie.climbers = partyOf(team, roster);
+
     std::ostringstream out;
     StepResult result = StepResult::Ongoing;
     if (!sortie.fs)
-        enterSortie(sortie, team, roster, state, encounters, out);
+        enterSortie(sortie, state, encounters, out);
     else
-        result = stepSortie(sortie, team, roster, state, injuries, out);
+        result = stepSortie(sortie, state, injuries, out);
     sortie.chronicle += out.str();
     return result;
 }
 
-// The chronicle goes first and the record after it: nobody at home knows the floor was taken until
-// the party is back to say so.
+// Everything the sortie brings home lands first, all of it and once, and only then is it told: the
+// chronicle, and after it the record and the closing lines. Nothing is printed and nothing is asked
+// in between, so there is no moment when home knows half.
+// What lands: the essence; the graves, in the order they fell, each taking its unit off the roster;
+// the survivors as they came down -- wounds, injuries, traits, experience and level -- over the
+// units that stayed on the roster as they left; the party purged of its dead; and the record.
 // On `cleared`: a floor cleared and then paid for on the way out (clearFloor's residual incident,
 // even if it takes the last of them) is still taken -- what happened afterwards is a separate
 // thing. Dying before the floor is done is not that: a Retrieve wiped after the find is lost, not
 // taken.
 void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster, GameState &state)
 {
-    std::cout << sortie.chronicle;
-
+    state.essence += sortie.essence;
+    for (const Fallen &f : sortie.fallen)
+    {
+        state.necropolis.addRecord(f.record);
+        roster.removeUnitById(f.unitId);
+    }
+    for (const Unit &u : sortie.climbers)
+        if (roster.contains(u.getId()))
+            roster.findUnitById(u.getId()) = u;
+    team.purgeDeadMembers(roster);
     if (cleared && sortie.floor > state.highestFloor)
         state.highestFloor = sortie.floor;
-    
-    team.purgeDeadMembers(roster);
 
+    std::cout << sortie.chronicle;
     std::cout << std::endl;
     std::cout << (cleared ? "=== Floor taken ===" : "=== Floor held them ===")
               << std::endl;
@@ -998,14 +1030,14 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
     auto scouted = state.floorReports.find(startFloor);
     if (startFloor <= state.highestFloor)
     {
-        printForecast(teamPower(team, roster), objective.difficulty);
+        printForecast(teamPower(partyOf(team, roster)), objective.difficulty);
     }
     else if (scouted != state.floorReports.end() && scouted->second.sawDanger)
     {
         std::cout << scouted->second.scout << " went up and came back. By their account:" << std::endl;
         if (scouted->second.sawObjective)
             std::cout << "  " << describeObjective(scouted->second.claimed) << std::endl;
-        printForecast(teamPower(team, roster) + scouted->second.bias, objective.difficulty);
+        printForecast(teamPower(partyOf(team, roster)) + scouted->second.bias, objective.difficulty);
     }
     else
     {

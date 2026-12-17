@@ -674,11 +674,14 @@ fixes the outcome the moment they leave, which closes the door below.
 Three consequences worth writing down:
 
 - **The true length needs no formula.** It is the number of steps the floor took.
-- **The comment in `Sortie.h` was wrong, and 6c-2 rewrote it.** It said the sortie is replayed on
-  copies and committed only at the end; the code has always played on the real units. Under steps
-  that is the *right* behaviour -- the party is physically in the tower, getting hurt as it goes.
-  What must still hold is that nothing at home reaches in, which `healRested` excluding
-  `awayUnitIds` already guarantees.
+- **Where the steps are played changed twice.** The first `Sortie.h` said the sortie is replayed on
+  copies and committed at the end, while the code played on the real units; 6c-2 rewrote the comment
+  to match the code. The debate of 2026-12-16 turned it round on purpose: the base stays playable
+  while a party is away, so the steps play on the `Sortie`'s own copy of the party and home learns
+  of it all when they are back -- see *What home knows while a party is away*, below. This is not
+  the rejected idea above: the outcome still does not exist until the steps are played, step by step.
+  What must still hold is that nothing at home reaches in: the party cannot be changed while it is
+  away, and `healRested` excludes `awayUnitIds`.
 - **The save grows** (done in 6c-2). A sortie in progress stores its floor state and its rng
   mid-sequence (`std::mt19937` writes and reads itself with `<<` and `>>`).
 - **The state is a common core plus a `std::variant`**, one alternative per mission
@@ -711,15 +714,46 @@ behaviour** (equivalence against `4d32048`):
 1. Everything a step calls writes to a `std::ostream &out` it is handed, never to `std::cout`.
 2. `advanceSortie` prints nothing: it adds what happened to `sortie.chronicle`. `returnSortie`, new,
    prints the chronicle and only then raises the record and prints the closing lines, so the record
-   cannot rise before the party is back. Only the text and the record wait: wounds, deaths and
-   essence still land at each step. The save stores the chronicle, one `chronicle` line per line of
-   text; older saves load with it empty. `app/tests/save_midfloor.cpp` checks that no call prints,
+   cannot rise before the party is back. At the time only the text and the record waited: wounds,
+   deaths and essence still landed at each step, until the next section. The save stores the
+   chronicle, one `chronicle` line per line of text; older saves load with it empty. `app/tests/save_midfloor.cpp` checks that no call prints,
    that the text only grows, and that each sortie gets its own back from the save.
 
 **The chronicle is not kept after the party returns** *(decided 2026-12-14)*. It is printed once and
 goes with the `Sortie`. It is text for one reading, not a record: an Archive of past sorties and the
 Godot view will both be built from the events of T1, never by reading this string back. Keeping it
 would grow the save with a second source for something T1 has to provide anyway.
+
+**What home knows while a party is away** *(decided 2026-12-16 in a team debate, accepted by the
+user; built 2026-12-17)*. The base stays fully playable while parties are in the tower: the player can
+summon, train, form parties, spend the essence they already have, send scouts and send other parties.
+What waits is only what happens up there -- deaths, essence earned, wounds and experience reach home
+when the party is back. The price for the player: they cannot spend that essence or replace one of
+the fallen until then.
+
+- As the party enters, the `Sortie` copies it (`climbers`). `advanceSortie` takes `Team`, `Roster`
+  and `GameState` as `const` and only touches the `Sortie`: wounds, injuries and levels land on the
+  copies, the essence waits in `Sortie::essence`.
+- A death makes its `DeathRecord` at the fall, with the traits of that moment, and keeps it in
+  `Sortie::fallen`. Until the party is back the unit stays on the roster and in every count, so a
+  death halfway through a floor opens no free summoning (`main.cpp`'s free places and the
+  `Generator`'s hooks are left as they were).
+- `returnSortie` applies everything once -- essence, graves in the order they fell, the dead off the
+  roster, the survivors as they came down, the record -- and only then tells it. One camp tick and
+  one rest per sortie back, never per step.
+- The save writes `essence` in `[sortie]`, then a `[climber]` per member alive and a `[fallen]` per
+  member dead. The version is not raised: no reader checks it. Older saves load as they were; a
+  sortie from one takes its copy at its next step, from the roster, where those builds played.
+- With one sortie out, a sortie plays exactly as before (equivalence against `a5849c4`).
+  `app/tests/sortie_away.cpp` checks the rule, and `save_midfloor` that no save made with the party up
+  there says anything new about home.
+
+Still to come before 6c-3, from the same debate: the text at home for units in the tower, the text
+of the return, saving on every turn of the tower menu, and writing the save to a temporary file and
+renaming it. And what 6c-3 and 6c-4 have to keep: the steps are played on `state.sorties`; a finished
+sortie never advances again; many calls to `catchUp` give what one does; the estimate and a scout's
+report are stored when the party leaves; the clock wound forward is handled; rest starts when the
+party is back, not when the player opens the game.
 
 ### 2e — Personalities, and the closing measurement
 
@@ -941,9 +975,10 @@ answer it had in August -- after the gate, with T1 far enough along that the sim
 
 **Next: the rest of 2d-6, 6c-3 and then 6c-4** -- 6c-1 (the floor resolves in steps), 6c-2 (the floor
 state rides on the `Sortie` and in the save) and the chronicle (a step no longer prints; see the 2d-6
-section) are built with behaviour identical, proven against recorded output for fixed seeds. Before
-6c-3 there is a debate still to be held: what the base knows while a party is away. 2d-4 and 2d-5,
-which this section used to point at, both shipped on 2026-09-04.
+section) are built with behaviour identical, proven against recorded output for fixed seeds. The
+debate on what the base knows while a party is away was held on 2026-12-16, and its state is built:
+the party plays on the sortie's copy and home learns of it on return (2d-6). The texts that go with it
+come before 6c-3. 2d-4 and 2d-5, which this section used to point at, both shipped on 2026-09-04.
 
 **Milestones** *(decided 2026-10-13)*. Showing the game does not wait for Godot, and does not wait
 for the gate either -- the gate has no date, and it opens onto the engine move, so a demo tied to

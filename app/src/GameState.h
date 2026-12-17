@@ -18,8 +18,10 @@ struct GameState {
     int incursionCount = 0;                     // The number of the last sortie sent; the next one gets
                                                 // the one after. It says nothing about which sortie is
                                                 // being played: with two out, ask Sortie::number.
-    Necropolis necropolis;                      // Registry of the fallen; feeds hook generation.
-    int essence = 25;                           // The tower's currency. Earned by clearing floors (+floor number),
+    Necropolis necropolis;                      // Registry of the fallen; feeds hook generation. A party's
+                                                // dead enter it when the party is back, not when they fall.
+    int essence = 25;                           // The tower's currency. Earned by clearing floors (+floor number,
+                                                // home when the party is back),
     int nextUnitId = 1;                         // The id the next summoned unit gets. Lives here and not in
                                                 // main because it has to survive a save: reload with it reset
                                                 // and the next unit reuses a living unit's id, which quietly
@@ -34,7 +36,8 @@ struct GameState {
                                                 // scouted knowledge survive leaving the tower.
     std::map<int, Report> floorReports;         // What a scout claimed about each floor, kept so the
                                                 // truth can name them when the floor proves otherwise.
-    std::vector<Sortie> sorties;                // Parties currently inside the tower.
+    std::vector<Sortie> sorties;                // Parties currently inside the tower, each with what has
+                                                // happened to it up there and has not reached home yet.
     long long lastSeen = 0;                      // nowSeconds() the last time the game looked at the clock.
 };
 

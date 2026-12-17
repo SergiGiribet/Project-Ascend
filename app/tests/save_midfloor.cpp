@@ -28,9 +28,16 @@
 //     keep the outcome and this split has to read it from there.
 //
 // What the saves went through is counted too, and the test fails if any count is 0: mid-floor with
-// somebody already dead, with a permanent injury taken on this floor, with extra essence found on a
-// Retrieve and not paid yet; with the floor over, taken with nobody left; and, at any split, with
-// a unit carrying two or more permanent injuries.
+// somebody already dead up there, with a permanent injury taken on this floor, with extra essence
+// found on a Retrieve and not paid yet; with the floor over, taken with nobody left; and, at any
+// split, with a unit carrying two or more permanent injuries. They are read from the chronicle and
+// from the save's text, not from where the game keeps them, so the counts mean the same whether the
+// steps play on the roster or on the sortie's own copy of the party.
+//
+// Home does not move while the party is up there: every save made after the party entered, with
+// the floor going or over, says exactly what the save made before it entered says about everything
+// but the sortie -- the roster, every unit's wounds and experience, the graves, the essence, the
+// parties. Whatever happens up there reaches home in returnSortie and not before.
 //
 // And the chronicle's own rules, checked on the same runs:
 //   - no advanceSortie call writes to std::cout, neither the ones that return Ongoing nor the one
@@ -51,7 +58,6 @@
 #include <algorithm>
 #include <fstream>
 #include <iostream>
-#include <map>
 #include <sstream>
 
 static const char *typeName(ObjectiveType t)
@@ -164,12 +170,37 @@ struct Run
     bool chronicleSaved = true;   // false if the save changed the chronicle or wrote it wrong
 
     // What the world held at the moment it was saved. All false if it never was.
-    bool savedDead = false;
-    bool savedInjury = false;     // a unit with more permanent injuries than it set out with
-    bool savedTwoInjuries = false; // a unit with two or more, so which and in what order matter
+    bool savedDead = false;       // somebody had fallen up there
+    bool savedInjury = false;     // somebody had taken a permanent injury up there
+    bool savedTwoInjuries = false; // the save holds a unit with two or more, so which and in what order matter
     bool savedExtra = false;      // a Retrieve with essence found beyond the objective
-    bool savedTakenByNobody = false; // the floor over and taken, and the party empty
+    bool savedTakenByNobody = false; // the floor over and taken, and nobody left up there
+    bool homeMoved = false;       // a save after entering says something else about home than before
 };
+
+// What a save says about home: everything before the first sortie, which saveGame writes last.
+static std::string homePart(const std::string &save)
+{
+    return save.substr(0, save.find("\n[sortie]\n"));
+}
+
+static bool has(const std::string &text, const std::string &what)
+{
+    return text.find(what) != std::string::npos;
+}
+
+// Whether the save holds a unit with two or more permanent injuries: two injury lines in a row
+// belong to the same unit, wherever it is kept.
+static bool twoInjuriesInARow(const std::string &save)
+{
+    for (size_t at = save.find("\ninjury "); at != std::string::npos; at = save.find("\ninjury ", at + 1))
+    {
+        const size_t next = save.find('\n', at + 1);
+        if (next != std::string::npos && save.compare(next, 8, "\ninjury ") == 0)
+            return true;
+    }
+    return false;
+}
 
 // Plays the case to the end. If stopAfter >= 0, after that many calls the world is saved, thrown
 // away, and loaded into a fresh one that plays on; stopAfter == 0 saves before the party enters.
@@ -188,11 +219,10 @@ static Run play(const Case &c, int stopAfter,
     Roster roster;
     Barracks barracks;
     buildWorld(c, injuries, state, roster, barracks);
-    std::map<int, size_t> injuriesAtStart;
-    for (const Unit &u : roster.units())
-        injuriesAtStart[u.getId()] = u.getInjuries().size();
     std::vector<Postings::Moved> moved;
     Postings postings = Postings::fromSave(std::move(barracks), TrainingCamp(), state, moved);
+    saveGame("home.txt", state, roster, postings.barracks(), postings.camp());
+    const std::string homeBefore = homePart(readFile("home.txt"));
 
     const int recordBefore = state.highestFloor;
     StepResult result = StepResult::Ongoing;
@@ -200,18 +230,20 @@ static Run play(const Case &c, int stopAfter,
     {
         if (run.calls == stopAfter)
         {
-            run.savedDead = !state.necropolis.empty();
-            for (const Unit &u : roster.units())
-            {
-                run.savedInjury = run.savedInjury || u.getInjuries().size() > injuriesAtStart.at(u.getId());
-                run.savedTwoInjuries = run.savedTwoInjuries || u.getInjuries().size() >= 2;
-            }
+            const std::string &told = state.sorties.at(0).chronicle;
+            run.savedDead = has(told, " falls on floor ");
+            run.savedInjury = has(told, " carries the tower's mark for good -- ")
+                              || has(told, " will never be whole again -- ");
             if (const std::optional<FloorState> &fs = state.sorties.at(0).fs)
                 if (const RetrieveState *rs = std::get_if<RetrieveState>(&fs->mission))
                     run.savedExtra = rs->extra > 0;
-            run.savedTakenByNobody = result == StepResult::Cleared && postings.party(0).getMembersIds().empty();
+            run.savedTakenByNobody = result == StepResult::Cleared && has(told, "The tower claims them all.");
 
             saveGame("midfloor.txt", state, roster, postings.barracks(), postings.camp());
+            const std::string saved = readFile("midfloor.txt");
+            run.savedTwoInjuries = twoInjuriesInARow(saved);
+            if (stopAfter > 0 && homePart(saved) != homeBefore)
+                run.homeMoved = true;
 
             GameState loadedState;
             Roster loadedRoster;
@@ -220,7 +252,7 @@ static Run play(const Case &c, int stopAfter,
             loadGame("midfloor.txt", loadedState, loadedRoster, loadedBarracks, loadedCamp);
 
             const std::string &chronicle = state.sorties.at(0).chronicle;
-            const std::string file = readFile("midfloor.txt");
+            const std::string &file = saved;
             run.chronicleSaved = loadedState.sorties.at(0).chronicle == chronicle
                 && (file.find("\nchronicle") != std::string::npos) == !chronicle.empty()
                 && file.find("\nchronicle \n") == std::string::npos; // a blank line is the bare key
@@ -346,7 +378,7 @@ int main()
     int overs = 0, oversBroken = 0;
     int savedDead = 0, savedInjury = 0, savedExtra = 0, savedTakenByNobody = 0, savedTwoInjuries = 0;
     int calls = 0, endings = 0, loudOngoing = 0, loudLast = 0;
-    int earlyRecords = 0, chroniclesBroken = 0, chroniclesLost = 0;
+    int earlyRecords = 0, chroniclesBroken = 0, chroniclesLost = 0, homesMoved = 0;
     bool reported = false;
 
     for (ObjectiveType type : types)
@@ -369,6 +401,7 @@ int main()
                     const Run split = play(c, stop, encounters, injuries);
                     const bool sameText = split.printed == whole.printed;
                     if (!split.chronicleSaved) ++chroniclesBroken;
+                    if (split.homeMoved) ++homesMoved;
                     if (split.savedTwoInjuries) ++savedTwoInjuries;
                     const bool sameWorld = split.finalSave == whole.finalSave;
                     const bool ok = sameText && sameWorld;
@@ -427,6 +460,7 @@ int main()
     std::cout << "calls that lost or changed the chronicle: " << chroniclesLost << " of " << calls << std::endl;
     std::cout << "records raised before the party is back: " << earlyRecords << " of " << endings << std::endl;
     std::cout << "chronicles the save changed: " << chroniclesBroken << " of " << controls + splits + overs << std::endl;
+    std::cout << "saves after entering where home had moved: " << homesMoved << " of " << splits + overs << std::endl;
     const int mixedUp = mixedUpChronicles(encounters, injuries);
     std::cout << "saves that mixed up two chronicles: " << mixedUp << " of 9" << std::endl;
 
@@ -438,6 +472,11 @@ int main()
     if (chroniclesLost > 0)
     {
         std::cout << "FAIL: a step did not add to the end of the chronicle" << std::endl;
+        return 1;
+    }
+    if (homesMoved > 0)
+    {
+        std::cout << "FAIL: home learned of something before the party was back" << std::endl;
         return 1;
     }
     if (earlyRecords > 0)
