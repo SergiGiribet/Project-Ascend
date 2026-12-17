@@ -28,11 +28,10 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 //       same numbers.
 //       The [climber] and [fallen] blocks after a [sortie] go back into that sortie, in the order
 //       written; one before any [sortie] throws std::runtime_error, and so does a [fallen] without
-//       an id. Once every block is in, so does a sortie whose party returnSortie could not bring
-//       home: a [climber] or [fallen] whose unit is not on the roster (it stays there until the
-//       party is back), a unit in two [climber] or two [fallen] blocks, or in one of each, and a
-//       [fallen] who is not in the sortie's party. A sortie from a save older than them comes back
-//       carrying no party, as it was written.
+//       an id. A sortie that carries its party loads only if every member of that party is in it
+//       exactly once, as a [climber] or as a [fallen], and nobody else is; otherwise loading throws
+//       std::runtime_error, saying which unit and which sortie. A sortie that does not carry its
+//       party yet, from this build or from a save older than these blocks, comes back as written.
 
 
 #endif

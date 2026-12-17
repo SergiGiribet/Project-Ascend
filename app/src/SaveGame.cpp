@@ -365,13 +365,16 @@ static Report buildReport(const PendingReport &p)
     return r;
 }
 
-// The party a sortie carries has to be one returnSortie can bring home: every climber a unit on the
-// roster, once; every fallen a unit on the roster, once, not also up there alive, and one of the
-// party that went. Anything else would write a unit back twice, or bury one who stays alive at home,
-// or one who never went -- so the save is refused instead of guessed at. It runs once every block is
-// in, so the order the [climber] and [fallen] blocks were written in does not matter.
+// A sortie that carries its party has to carry exactly that party: every member of it once, as a
+// [climber] or as a [fallen], and nobody else. Anything else would write a unit back twice, bury one
+// who stays alive at home, bring home one who never went or leave one up there for good -- so the
+// save is refused instead of guessed at, each way with its own message. A sortie that does not carry
+// its party yet (sent, not entered) has nothing to check. It runs once every block is in, so the
+// order the [climber] and [fallen] blocks were written in does not matter.
 static void checkCarriedParty(const Sortie &sortie, const Roster &roster, const Barracks &barracks)
 {
+    if (!carriesParty(sortie))
+        return;
     const std::string where = " in sortie " + std::to_string(sortie.number);
     auto climbersWith = [&](int id)
     {
@@ -387,31 +390,39 @@ static void checkCarriedParty(const Sortie &sortie, const Roster &roster, const 
     const std::vector<int> &members = sortie.partyIndex >= 0 && sortie.partyIndex < barracks.count()
                                           ? barracks.at(sortie.partyIndex).getMembersIds()
                                           : nobody;
+    // Every member is on the roster (a party only takes units that are), so a unit that is not is
+    // not in the party either -- but that is the plainer thing to say about it.
+    auto oneOfTheParty = [&](int id, const std::string &block)
+    {
+        if (!roster.contains(id))
+            throw std::runtime_error("Save file has a [" + block + "] block for a unit not on the roster: "
+                                     + std::to_string(id));
+        if (std::find(members.begin(), members.end(), id) == members.end())
+            throw std::runtime_error("Save file has a [" + block + "] block for unit " + std::to_string(id)
+                                     + ", who is not in the sortie's party" + where);
+    };
 
     for (const Unit &u : sortie.climbers)
     {
-        if (!roster.contains(u.getId()))
-            throw std::runtime_error("Save file has a [climber] block for a unit not on the roster: "
-                                     + std::to_string(u.getId()));
+        oneOfTheParty(u.getId(), "climber");
         if (climbersWith(u.getId()) > 1)
             throw std::runtime_error("Save file has two [climber] blocks for unit "
                                      + std::to_string(u.getId()) + where);
     }
     for (const Fallen &f : sortie.fallen)
     {
-        if (!roster.contains(f.unitId))
-            throw std::runtime_error("Save file has a [fallen] block for a unit not on the roster: "
-                                     + std::to_string(f.unitId));
+        oneOfTheParty(f.unitId, "fallen");
         if (fallenWith(f.unitId) > 1)
             throw std::runtime_error("Save file has two [fallen] blocks for unit "
                                      + std::to_string(f.unitId) + where);
         if (climbersWith(f.unitId) > 0)
             throw std::runtime_error("Save file has unit " + std::to_string(f.unitId)
                                      + " as both a [climber] and a [fallen]" + where);
-        if (std::find(members.begin(), members.end(), f.unitId) == members.end())
-            throw std::runtime_error("Save file has a [fallen] block for unit " + std::to_string(f.unitId)
-                                     + ", who is not in the sortie's party" + where);
     }
+    for (int id : members)
+        if (climbersWith(id) + fallenWith(id) == 0)
+            throw std::runtime_error("Save file has no [climber] or [fallen] block for unit "
+                                     + std::to_string(id) + " of the sortie's party" + where);
 }
 
 bool loadGame(const std::string &path, GameState &state, Roster &roster,

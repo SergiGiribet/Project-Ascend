@@ -490,6 +490,12 @@ int main()
          "runtime_error: Save file has a [climber] block for a unit not on the roster: 99", ""},
         {"\n[fallen]\nid 7",        "\n[climber]\nid 2\nname Anselm Vey\n\n[fallen]\nid 7",
          "runtime_error: Save file has two [climber] blocks for unit 2 in sortie 8", ""},
+        // Berta again, now up there alive in Anselm's place.
+        {"\n[climber]\nid 2",       "\n[climber]\nid 5",
+         "runtime_error: Save file has a [climber] block for unit 5, who is not in the sortie's party in sortie 8", ""},
+        // Cass, of The Long Way, is neither up there nor fallen.
+        {"\n[fallen]\nid 6\nname Cass\nfloor 2\ncause crushed, and by something patient\nturn 8\nskills Alert", "",
+         "runtime_error: Save file has no [climber] or [fallen] block for unit 6 of the sortie's party in sortie 8", ""},
         {"\nturn 8\nskills Alert",  "\nturn x\nskills Alert",   "invalid_argument", ""},
         {"\nturn 8\nskills Alert",  "\nturn 8\nskills Alert,",  "", "\nturn 8\nskills Alert"},
         {"\n[camp]",                "\n[climber]\nid 3\n\n[camp]",
