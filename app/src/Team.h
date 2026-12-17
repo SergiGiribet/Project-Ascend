@@ -60,8 +60,9 @@ public:
     // Pre: Every id in the team must be present in roster (the class invariant). awayIds holds the
     //      units in the tower right now (awayUnitIds); empty for a party known to be at home.
     // Post: Prints a header with the party name and its size, then one line per member
-    //       (resolved through the roster) plus its hook as an indented sub-line. An empty party
-    //       still prints its name: with several parties, WHICH one is empty is the information.
+    //       (resolved through the roster). No hooks: a hook belongs on the unit's sheet, not in a
+    //       list (decided 2026-12-18). An empty party still prints its name: with several parties,
+    //       WHICH one is empty is the information.
     //       A member in awayIds gets towerLine instead of its figures, as on the roster.
 
 private:

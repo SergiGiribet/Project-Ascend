@@ -155,6 +155,12 @@ bool unitIsAway(const GameState &state, const Barracks &barracks, int unitId);
 //       party sitting in the barracks can be taken apart, trained and rebuilt freely. One line on
 //       top of partyIsAway, through Barracks::teamOfUnit, which answers -1 for a unit in no party.
 
+void inspectUnits(const Roster &roster, const GameState &state, const Barracks &barracks);
+// Pre: None.
+// Post: Asks "Inspect a unit?" until the player answers 0, printing the sheet of every unit named
+//       (Unit::printUnit, told whether the unit is in the tower) or a notice if no unit has that id.
+//       Behind both View the roster and View the parties, so a unit reads the same from either.
+
 std::vector<int> awayUnitIds(const GameState &state, const Barracks &barracks);
 // Pre: Every sortie in state.sorties must name a party that still exists.
 // Post: Returns the ids of every unit inside the tower right now -- the members of each party that

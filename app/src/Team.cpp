@@ -76,8 +76,5 @@ void Team::printTeam(const Roster &roster, const std::vector<int> &awayIds) cons
                       << " - HP " << s.getHealth() << "/" << s.getMaxHealth()
                       << " - XP " << unit.getExperience() << std::endl;
         }
-
-        if (!unit.getHook().empty())
-            std::cout << "        " << unit.getHook() << std::endl;
     }
 }

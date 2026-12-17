@@ -15,14 +15,18 @@
 //     "[3] Beatrice (2*) [Party 1, in the tower]"; on the roster, the injuries it left with follow in
 //     red, as for anyone (Girquell, 2026-12-18: a missing hand stays missing), and none taken up there;
 //   - the unit's sheet is the unit as it left, under "In the tower. This is how they left.";
+//   - a hook is on the sheet and in no list of parties, for anyone, at home or up there (Girquell,
+//     2026-12-18) -- the party that comes back down included -- and inspectUnits, behind both View the
+//     roster and View the parties, shows the same sheet;
 //   - one who has fallen up there looks exactly like one who is still alive;
 //   - printSorties says nothing of what has happened up there.
 // The test plays real sorties step by step (advanceSortie) and, after every step until returnSortie,
 // prints every home screen that shows a unit or a sortie. Each must be byte for byte what it was when
 // the party had been sent and had not yet entered, and must have the shape above. It counts the units
 // in the tower with an injury from before they left, and the steps with somebody fallen, with a copy
-// up there that no longer matches home, with an injury taken up there and with essence waiting; any
-// of them at 0 means the case was not reached, and it fails.
+// up there that no longer matches home, with an injury taken up there and with essence waiting, the
+// members with a hook checked and the returns with a survivor who has one; any of them at 0 means the
+// case was not reached, and it fails.
 //
 // The printers take who is in the tower only from step 5 on. The shims below call them the new way
 // when that compiles and the old way when it does not, so the same file builds against the sources
@@ -39,6 +43,7 @@
 
 static int failures = 0;
 static int awayWithOldInjury = 0; // units in the tower, checked, with an injury from before they left
+static int membersWithHook = 0;    // party members with a hook, checked: not in the list, on the sheet
 
 static void check(bool ok, const std::string &what)
 {
@@ -99,6 +104,19 @@ static void sheet(const U &unit, bool, long)
     unit.printUnit();
 }
 
+// inspectUnits came with the hooks (2026-12-18); before it, there is nothing to call.
+template <typename R>
+static auto inspect(const R &roster, const GameState &state, const Barracks &barracks, int)
+    -> decltype(inspectUnits(roster, state, barracks), void())
+{
+    inspectUnits(roster, state, barracks);
+}
+
+template <typename R>
+static void inspect(const R &, const GameState &, const Barracks &, long)
+{
+}
+
 // The world -------------------------------------------------------------------------------------------
 static Unit makeUnit(int id, const std::string &name, int race, int hp, int strength)
 {
@@ -109,9 +127,9 @@ static Unit makeUnit(int id, const std::string &name, int race, int hp, int stre
     return unit;
 }
 
-// Home and Bea stay at home in the Bench; Party 1 climbs. Two of the four climbers are on their last
-// legs, so somebody falls with the floor still going. Ciro carries a hook and an injury, the two
-// things a list line used to add after the figures.
+// Home and Bea stay at home, Home in the Bench; Party 1 climbs. Two of the four climbers are on their
+// last legs, so somebody falls with the floor still going. Ciro carries a hook and two injuries; Home
+// carries a hook too, so the parties are checked for hooks at home as well as up there.
 struct World
 {
     GameState state;
@@ -122,10 +140,13 @@ struct World
     {
         const int bench = barracks.create("Bench");
         const int party = barracks.create("Party 1");
-        roster.addUnit(makeUnit(1, "Home", 1, 100, 10));
+        Unit home = makeUnit(1, "Home", 1, 100, 10);
+        home.setHook("They swore never to climb, and keep the oath");
+        roster.addUnit(home);
         Unit ciro = makeUnit(4, "Ciro", 3, 100, 30);
         ciro.setHook("They dream of Odile, and wake up counting steps");
         ciro.addInjury(Injury{"One-Handed", 3, 0});
+        ciro.addInjury(Injury{"Broken Ribs", 2, 3});
         const std::vector<Unit> climbers = {makeUnit(2, "Aldo", 2, 20, 30), makeUnit(3, "Beatrice", 2, 20, 30),
                                             ciro, makeUnit(5, "Dina", 4, 100, 30)};
         for (const Unit &u : climbers)
@@ -260,12 +281,18 @@ static void checkShape(const World &w, const std::string &screens, const std::st
         if (line.find("in the tower") != std::string::npos)
             check(line.find(" - ") == std::string::npos, when + ": a party line of a unit in the tower carries figures: "
                                                              + line);
-    // Ciro's hook stays under his line: words he left with, not a figure.
-    const std::vector<std::string>::const_iterator ciro =
-        std::find(parties.begin(), parties.end(), "  [4] Ciro (3*) [Party 1, in the tower]");
-    check(ciro != parties.end() && ciro + 1 != parties.end()
-              && *(ciro + 1) == "        They dream of Odile, and wake up counting steps",
-          when + ": Ciro's hook is not under his line in the parties");
+    // A hook is on the sheet and in no list of parties, at home (Home) or up there (Ciro).
+    for (const int id : {1, 4})
+    {
+        const std::string &hook = w.roster.findUnitById(id).getHook();
+        ++membersWithHook;
+        check(screens.find("== parties\n") != std::string::npos
+                  && std::none_of(parties.begin(), parties.end(),
+                                  [&](const std::string &line) { return line.find(hook) != std::string::npos; }),
+              when + ": the hook of unit " + std::to_string(id) + " is in the list of parties");
+        check(has(section(screens, "sheet " + std::to_string(id)), "  Hook:   " + hook),
+              when + ": the hook of unit " + std::to_string(id) + " is not on its sheet");
+    }
     // Those at home keep their figures, their tag and a sheet with no word of the tower.
     for (const int id : {1, 6})
         check(!has(section(screens, "sheet " + std::to_string(id)), "  In the tower. This is how they left."),
@@ -321,13 +348,24 @@ static void checkNoCopyFigures(const World &w, const std::string &screens, const
     for (const Unit &c : w.state.sorties.at(0).climbers)
         for (const Injury &injury : newInjuries(w, c))
             if (!homeInjuries.count(injuryLabel(injury)))
-                check(screens.find(injury.name) == std::string::npos,
-                      when + ": \"" + injury.name + "\", taken up there by " + c.getName() + ", is shown at home");
+                check(screens.find(injuryLabel(injury)) == std::string::npos,
+                      when + ": \"" + injuryLabel(injury) + "\", taken up there by " + c.getName()
+                          + ", is shown at home");
     const int pending = w.state.sorties.at(0).essence;
     if (pending > 0)
         check(screens.find("essence " + std::to_string(w.state.essence + pending)) == std::string::npos
                   && screens.find("essence " + std::to_string(pending) + ",") == std::string::npos,
               when + ": the essence waiting up there is shown at home");
+}
+
+// What inspectUnits prints, answered with `answers`, one per line.
+static std::string inspected(const World &w, const std::string &answers)
+{
+    std::istringstream in(answers);
+    std::streambuf *old = std::cin.rdbuf(in.rdbuf());
+    const std::string out = captured([&] { inspect(w.roster, w.state, w.barracks, 0); });
+    std::cin.rdbuf(old);
+    return out;
 }
 
 static bool copyChanged(const World &w)
@@ -350,12 +388,28 @@ int main()
 
     const unsigned SEEDS = 200;
     int steps = 0, withFallen = 0, withAllFallen = 0, withCopyChanged = 0, withNewInjury = 0, withEssence = 0;
+    int returnsWithHook = 0;
     std::string dumped;
     for (unsigned seed = 0; seed < SEEDS; ++seed)
     {
         World w(seed);
         const std::string sent = homeScreens(w);
         checkShape(w, sent, "seed " + std::to_string(seed) + ", sent");
+
+        // Inspect: Ciro, in the tower, then Home, then nobody. Each sheet as the screens have it.
+        const std::string seen = inspected(w, "4\n1\n99\n0\n");
+        for (const int id : {4, 1})
+        {
+            const Unit &u = w.roster.findUnitById(id);
+            check(seen.find(captured([&] { sheet(u, unitIsAway(w.state, w.barracks, id), 0); })) != std::string::npos
+                      && seen.find("  Hook:   " + u.getHook()) != std::string::npos,
+                  "seed " + std::to_string(seed) + ": inspecting unit " + std::to_string(id)
+                      + " does not show its sheet, hook included");
+        }
+        check(seen.find("No one by that id is on the roster.") != std::string::npos,
+              "seed " + std::to_string(seed) + ": inspecting an id not on the roster says nothing");
+        check(seen.find("Inspect a unit? (unit id, or 0 to return)") != std::string::npos,
+              "seed " + std::to_string(seed) + ": inspecting does not ask");
 
         StepResult result = StepResult::Ongoing;
         for (int calls = 0; result == StepResult::Ongoing && calls < 100; ++calls)
@@ -383,6 +437,21 @@ int main()
                          + std::to_string(w.sortie().fallen.size()) + " fallen up there\n" + withoutColour(now);
         }
         check(result != StepResult::Ongoing, "seed " + std::to_string(seed) + ": the floor never ended");
+
+        // The party that comes back down is listed with no hooks either.
+        const std::vector<Unit> back = w.sortie().climbers;
+        const Sortie done = w.sortie();
+        w.state.sorties.clear(); // as catchUp does before it plays the return
+        const std::string told = captured([&] {
+            returnSortie(done, result == StepResult::Cleared, w.party(), w.roster, w.state);
+        });
+        for (const Unit &u : back)
+            if (!u.getHook().empty())
+            {
+                ++returnsWithHook;
+                check(told.find(u.getHook()) == std::string::npos,
+                      "seed " + std::to_string(seed) + ": " + u.getName() + "'s hook is in the party that comes back");
+            }
     }
     std::ofstream("home_text_screens.txt") << dumped;
 
@@ -392,6 +461,10 @@ int main()
               << std::endl;
     std::cout << "  " << awayWithOldInjury << " units in the tower checked with an injury from before they left"
               << std::endl;
+    std::cout << "  " << membersWithHook << " members with a hook checked, " << returnsWithHook
+              << " coming back with one" << std::endl;
+    check(membersWithHook > 0, "no member with a hook was checked: the case is not reached");
+    check(returnsWithHook > 0, "nobody with a hook came back: the case is not reached");
     check(awayWithOldInjury > 0, "nobody in the tower had an injury from before: the case is not reached");
     check(withNewInjury > 0, "nobody took an injury up there: the case is not reached");
     check(withFallen > 0, "nobody fell up there: the case is not reached");

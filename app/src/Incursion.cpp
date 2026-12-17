@@ -1073,6 +1073,21 @@ bool unitIsAway(const GameState &state, const Barracks &barracks, int unitId)
     return party >= 0 && partyIsAway(state, party);
 }
 
+void inspectUnits(const Roster &roster, const GameState &state, const Barracks &barracks)
+{
+    while (true)
+    {
+        std::cout << "Inspect a unit? (unit id, or 0 to return)" << std::endl;
+        int id = readChoice();
+        if (id == 0)
+            return;
+        if (roster.contains(id))
+            roster.findUnitById(id).printUnit(unitIsAway(state, barracks, id));
+        else
+            std::cout << "No one by that id is on the roster." << std::endl;
+    }
+}
+
 std::vector<int> awayUnitIds(const GameState &state, const Barracks &barracks){
     std::vector<int> ids;
     for (const Sortie &s : state.sorties) 

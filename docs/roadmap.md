@@ -754,7 +754,9 @@ the fallen until then.
   `[3] Beatrice (2*) [Party 1, in the tower]`, and on the roster the injuries it left with still
   follow it (a missing hand stays missing; those taken up there wait); the unit's sheet is the unit as it left, under
   "In the tower. This is how they left.". The fallen look exactly like the living until the party
-  is back, and `printSorties` reads nothing of what has happened up there.
+  is back, and `printSorties` reads nothing of what has happened up there. Hooks are on the sheet
+  only, never in a list of parties, for anyone; View the roster and View the parties share one
+  Inspect (`inspectUnits`).
   `app/tests/home_text.cpp` checks it at every step of 200 sorties.
 
 Still to come before 6c-3, from the same debate: the text of the return, saving on every turn of the

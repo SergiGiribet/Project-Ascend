@@ -323,6 +323,7 @@ int main()
                     {
                         std::cout << std::endl;
                         postings.barracks().printAll(roster, awayUnitIds(state, postings.barracks()));
+                        inspectUnits(roster, state, postings.barracks());
                         break;
                     }
                     case 4:
@@ -566,17 +567,7 @@ int main()
                 {
                 case 1:
                 {
-                    int inspectedId = 0;
-                    do {
-                        std::cout << "Inspect a unit? (unit id, or 0 to return)" << std::endl;
-                        inspectedId = readChoice();
-                        if (inspectedId == 0)
-                            break;
-                        if (roster.contains(inspectedId))
-                            roster.findUnitById(inspectedId).printUnit(unitIsAway(state, postings.barracks(), inspectedId));
-                        else
-                            std::cout << "No one by that id is on the roster." << std::endl;
-                    } while (true);
+                    inspectUnits(roster, state, postings.barracks());
                     break;
                 }
                 case 8:
