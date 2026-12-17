@@ -53,7 +53,7 @@ void Team::purgeDeadMembers(const Roster &roster)
 }
 
 // Display -----------------------------------------------------------------------------------------------------------------------------------------------------------------------
-void Team::printTeam(const Roster &roster) const
+void Team::printTeam(const Roster &roster, const std::vector<int> &awayIds) const
 {
     if (memberIds_.empty())
     {
@@ -65,14 +65,16 @@ void Team::printTeam(const Roster &roster) const
     for (int id : memberIds_)
     {
         const Unit &unit = roster.findUnitById(id);
-        const Stats s = unit.getStats();
-        std::cout << "  [" << unit.getId() << "] " << unit.getName()
-                  << " (" << unit.getRace() << "*)"
-                  << " - Lv " << unit.getLevel()
-                  << " - HP " << s.getHealth() << "/" << s.getMaxHealth()
-                  << " - XP " << unit.getExperience() << std::endl;
-
-        if (!unit.getHook().empty())
-            std::cout << "        " << unit.getHook() << std::endl;
+        if (std::find(awayIds.begin(), awayIds.end(), id) != awayIds.end())
+            std::cout << towerLine(unit, name_) << std::endl;
+        else
+        {
+            const Stats s = unit.getStats();
+            std::cout << "  [" << unit.getId() << "] " << unit.getName()
+                      << " (" << unit.getRace() << "*)"
+                      << " - Lv " << unit.getLevel()
+                      << " - HP " << s.getHealth() << "/" << s.getMaxHealth()
+                      << " - XP " << unit.getExperience() << std::endl;
+        }
     }
 }

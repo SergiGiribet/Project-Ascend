@@ -749,9 +749,18 @@ the fallen until then.
 - With one sortie out, a sortie plays exactly as before (equivalence against `a5849c4`).
   `app/tests/sortie_away.cpp` checks the rule, and `save_midfloor` that no save made with the party up
   there says anything new about home.
+- What home shows of them (built 2026-12-18). In the lists -- the roster and the parties -- each
+  member of a party in the tower is one line with no figures,
+  `[3] Beatrice (2*) [Party 1, in the tower]`, and on the roster the injuries it left with still
+  follow it (a missing hand stays missing; those taken up there wait); the unit's sheet is the unit as it left, under
+  "In the tower. This is how they left.". The fallen look exactly like the living until the party
+  is back, and `printSorties` reads nothing of what has happened up there. Hooks are on the sheet
+  only, never in a list of parties, for anyone; View the roster and View the parties share one
+  Inspect (`inspectUnits`).
+  `app/tests/home_text.cpp` checks it at every step of 200 sorties.
 
-Still to come before 6c-3, from the same debate: the text at home for units in the tower, the text
-of the return, saving on every turn of the tower menu, and writing the save to a temporary file and
+Still to come before 6c-3, from the same debate: the text of the return, saving on every turn of the
+tower menu, and writing the save to a temporary file and
 renaming it. And what 6c-3 and 6c-4 have to keep: the steps are played on `state.sorties`; a finished
 sortie never advances again; many calls to `catchUp` give what one does; the estimate and a scout's
 report are stored when the party leaves; the clock wound forward is handled; rest starts when the

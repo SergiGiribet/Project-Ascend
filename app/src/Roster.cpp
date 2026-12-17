@@ -81,7 +81,14 @@ void Roster::healRested(const std::vector<int> &notRestingIds) {
 }
 
 // Display ------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-void Roster::printRoster(const std::map<int, std::string> &partyTags, const std::vector<int> &trainerIds, const std::vector<int> &traineeIds) const
+std::string towerLine(const Unit &unit, const std::string &partyName)
+{
+    return "  [" + std::to_string(unit.getId()) + "] " + unit.getName() + " (" + std::to_string(unit.getRace())
+           + "*) [" + partyName + ", in the tower]";
+}
+
+void Roster::printRoster(const std::map<int, std::string> &partyTags, const std::vector<int> &trainerIds,
+                         const std::vector<int> &traineeIds, const std::vector<int> &awayIds) const
 {
     if (units_.empty())
     {
@@ -93,35 +100,43 @@ void Roster::printRoster(const std::map<int, std::string> &partyTags, const std:
     for (const auto &unit : units_)
     {
         std::map<int, std::string>::const_iterator party = partyTags.find(unit.getId());
-        bool isTrainer = std::find(trainerIds.begin(), trainerIds.end(), unit.getId()) != trainerIds.end();
-        bool isTrainee = std::find(traineeIds.begin(), traineeIds.end(), unit.getId()) != traineeIds.end();
-
-        std::string tag;
-        if (party != partyTags.end())
+        const bool away = party != partyTags.end()
+                          && std::find(awayIds.begin(), awayIds.end(), unit.getId()) != awayIds.end();
+        if (away)
+            std::cout << COLOR_CYAN << towerLine(unit, party->second) << COLOR_RESET;
+        else
         {
-            std::cout << COLOR_CYAN;
-            tag = " [" + party->second + "]";
-        }
-        else if (isTrainer)
-        {
-            std::cout << COLOR_MAGENTA;
-            tag = " [trainer]";
-        }
-        else if (isTrainee)
-        {
-            std::cout << COLOR_BLUE;
-            tag = " [trainee]";
+            bool isTrainer = std::find(trainerIds.begin(), trainerIds.end(), unit.getId()) != trainerIds.end();
+            bool isTrainee = std::find(traineeIds.begin(), traineeIds.end(), unit.getId()) != traineeIds.end();
+
+            std::string tag;
+            if (party != partyTags.end())
+            {
+                std::cout << COLOR_CYAN;
+                tag = " [" + party->second + "]";
+            }
+            else if (isTrainer)
+            {
+                std::cout << COLOR_MAGENTA;
+                tag = " [trainer]";
+            }
+            else if (isTrainee)
+            {
+                std::cout << COLOR_BLUE;
+                tag = " [trainee]";
+            }
+
+            const Stats s = unit.getStats();
+            std::cout << "  [" << unit.getId() << "] " << unit.getName()
+                      << " (" << unit.getRace() << "*)"
+                      << " - Lv " << unit.getLevel()
+                      << " - HP " << s.getHealth() << "/" << s.getMaxHealth()
+                      << " - XP " << unit.getExperience();
+            if (!tag.empty())
+                std::cout << tag << COLOR_RESET;
         }
 
-        const Stats s = unit.getStats();
-        std::cout << "  [" << unit.getId() << "] " << unit.getName()
-                  << " (" << unit.getRace() << "*)"
-                  << " - Lv " << unit.getLevel()
-                  << " - HP " << s.getHealth() << "/" << s.getMaxHealth()
-                  << " - XP " << unit.getExperience();
-        if (!tag.empty())
-            std::cout << tag << COLOR_RESET;
-
+        // The injuries it has here, for anyone: for a unit in the tower, the ones it left with.
         const std::vector<Injury> &inj = unit.getInjuries();
         if (!inj.empty())
         {

@@ -982,7 +982,7 @@ void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster
     {
         std::cout << "They come back down still carrying their wounds. Only rest away from"
                   << " the tower will mend them." << std::endl;
-        team.printTeam(roster);
+        team.printTeam(roster, {}); // they are back: the figures are theirs again
     }
 }
 
@@ -1011,7 +1011,7 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
     }
 
     std::cout << std::endl;
-    team.printTeam(roster);
+    team.printTeam(roster, {}); // a party in the tower is never sent again (main checks partyIsAway)
 
     int startFloor = 1;
     if (state.highestFloor > 0)
@@ -1071,6 +1071,21 @@ bool unitIsAway(const GameState &state, const Barracks &barracks, int unitId)
 {
     int party = barracks.teamOfUnit(unitId);
     return party >= 0 && partyIsAway(state, party);
+}
+
+void inspectUnits(const Roster &roster, const GameState &state, const Barracks &barracks)
+{
+    while (true)
+    {
+        std::cout << "Inspect a unit? (unit id, or 0 to return)" << std::endl;
+        int id = readChoice();
+        if (id == 0)
+            return;
+        if (roster.contains(id))
+            roster.findUnitById(id).printUnit(unitIsAway(state, barracks, id));
+        else
+            std::cout << "No one by that id is on the roster." << std::endl;
+    }
 }
 
 std::vector<int> awayUnitIds(const GameState &state, const Barracks &barracks){

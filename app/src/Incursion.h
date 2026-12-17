@@ -137,6 +137,8 @@ void printSorties(const GameState &state, const Barracks &barracks);
 // Post: Prints one line per party currently inside the tower -- which party, which floor, and how
 //       long until they are due -- or nothing at all when none are out. This is the only place the
 //       player is told that a sortie exists, so it runs before the menu, every time.
+//       It reads nothing of what has happened up there (fs, chronicle, climbers, fallen, essence):
+//       home waits for the party to be back to hear of it (decided 2026-12-16).
 
 bool partyIsAway(const GameState &state, int partyIndex);
 // Pre: None.
@@ -152,6 +154,12 @@ bool unitIsAway(const GameState &state, const Barracks &barracks, int unitId);
 // Post: Returns whether that unit is inside the tower right now. This is NOT "is in a party": a
 //       party sitting in the barracks can be taken apart, trained and rebuilt freely. One line on
 //       top of partyIsAway, through Barracks::teamOfUnit, which answers -1 for a unit in no party.
+
+void inspectUnits(const Roster &roster, const GameState &state, const Barracks &barracks);
+// Pre: None.
+// Post: Asks "Inspect a unit?" until the player answers 0, printing the sheet of every unit named
+//       (Unit::printUnit, told whether the unit is in the tower) or a notice if no unit has that id.
+//       Behind both View the roster and View the parties, so a unit reads the same from either.
 
 std::vector<int> awayUnitIds(const GameState &state, const Barracks &barracks);
 // Pre: Every sortie in state.sorties must name a party that still exists.

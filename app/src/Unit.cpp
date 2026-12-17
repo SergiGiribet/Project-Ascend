@@ -121,10 +121,12 @@ void Unit::heal(int amount) { stats.increaseHealth(amount); }
 bool Unit::isAlive() const { return stats.isAlive(); }
 
 // Display --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-void Unit::printUnit() const
+void Unit::printUnit(bool inTower) const
 {
     std::cout << "----------------------------------------" << std::endl;
     std::cout << "  " << name << " (" << race << "*)  [ID " << id << "]" << std::endl;
+    if (inTower)
+        std::cout << "  In the tower. This is how they left." << std::endl;
     std::cout << "  Level " << level << "  |  XP " << experience << std::endl;
     std::cout << "  HP " << stats.getHealth() << "/" << stats.getMaxHealth()
               << "  |  STR " << stats.getStrength()
