@@ -244,6 +244,7 @@ struct PendingDeath
 struct PendingFallen
 {
     int id = 0;
+    bool hasId = false;     // without an id the grave belongs to nobody on the roster: refused
     PendingDeath death;
 };
 
@@ -421,7 +422,18 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
         else if (section == "climber")
             lastSortie().climbers.push_back(buildUnit(pending));
         else if (section == "fallen")
-            lastSortie().fallen.push_back(Fallen{falling.id, buildDeath(falling.death)});
+        {
+            // The unit is still on the roster until the party is back, and returnSortie takes it off
+            // by this id. A grave that names nobody there would be inscribed while its unit stayed
+            // alive at home, so the save is refused instead of guessed at.
+            Sortie &sortie = lastSortie();
+            if (!falling.hasId)
+                throw std::runtime_error("Save file has a [fallen] block without an id");
+            if (!roster.contains(falling.id))
+                throw std::runtime_error("Save file has a [fallen] block for a unit not on the roster: "
+                                         + std::to_string(falling.id));
+            sortie.fallen.push_back(Fallen{falling.id, buildDeath(falling.death)});
+        }
         else if (section == "party")
         {
             int index = barracks.create(onParty.name);
@@ -553,7 +565,10 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
         if (section == "fallen")
         {
             if (key == "id")
+            {
                 falling.id = std::stoi(value);
+                falling.hasId = true;
+            }
             else
                 readDeathField(falling.death, key, value);
             continue;
