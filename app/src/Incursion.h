@@ -96,8 +96,8 @@ void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster
 //       unit on the roster as it came down (wounds, injuries, traits, experience, level); the party is
 //       purged of its dead; and state.highestFloor rises if the floor was new and taken. Only then
 //       is it told: sortie.chronicle, then the closing lines. Nothing is printed or read in between.
-//       A sortie that never carried its party (one from an older save, played on the roster to its
-//       end) brings nothing but the record: what it did is already home.
+//       By the Pre the sortie carries its party: advanceSortie copies it on the first call it gets,
+//       even a sortie from an older save already on its floor.
 //       The sortie is left as it was; dropping it, and the chronicle with it, is the caller's job.
 
 bool resolveSortie(const Sortie &sortie, Team &team, Roster &roster, GameState &state,

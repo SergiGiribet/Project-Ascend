@@ -716,8 +716,9 @@ behaviour** (equivalence against `4d32048`):
    prints the chronicle and only then raises the record and prints the closing lines, so the record
    cannot rise before the party is back. At the time only the text and the record waited: wounds,
    deaths and essence still landed at each step, until the next section. The save stores the
-   chronicle, one `chronicle` line per line of text; older saves load with it empty. `app/tests/save_midfloor.cpp` checks that no call prints,
-   that the text only grows, and that each sortie gets its own back from the save.
+   chronicle, one `chronicle` line per line of text; older saves load with it empty.
+   `app/tests/save_midfloor.cpp` checks that no call prints, that the text only grows, and that each
+   sortie gets its own back from the save.
 
 **The chronicle is not kept after the party returns** *(decided 2026-12-14)*. It is printed once and
 goes with the `Sortie`. It is text for one reading, not a record: an Archive of past sorties and the

@@ -16,8 +16,11 @@
 //      always put up with the damage, it loads and is saved again as written below.
 // Two saves go through both: one from before a sortie carried its party, with a sortie on its floor
 // that carries none, and one with a sortie that does -- essence, a [climber] and two [fallen], in an
-// order that is neither the party's nor the roster's -- followed by a second sortie that carries
-// nothing, so a block that went to the wrong sortie shows.
+// order that is neither the party's nor the roster's -- between two sorties that carry nothing. The
+// one before it is what the loader can wrongly give the blocks to: when they are read it is already
+// in the list, so blocks given to the first sortie instead of the last come back under the wrong
+// [sortie]. The one after it is what the writer can wrongly put them under, if it wrote them all at
+// the end.
 #include "SaveGame.h"
 
 #include <fstream>
@@ -203,13 +206,14 @@ static std::string firstDifference(const std::string &expected, const std::strin
 }
 
 // A party of three on its floor: Anselm still up there, worse for it, and Cass and Dov fallen, Dov
-// first. At home the roster still has all three as they left, and Berta's party has a sortie of its
-// own that has not entered yet. The rng line goes in between, as in goodSave.
+// first. At home the roster still has all three as they left. Berta's party and Eda's each have a
+// sortie of their own that has not entered yet, one written before the carrying sortie and one after.
+// The rng line goes in between, as in goodSave.
 static const char *const CARRYING_BEFORE_RNG = R"(version 1
 essence 41
 lastSeen 5000
 highestFloor 3
-incursionCount 9
+incursionCount 10
 nextUnitId 9
 
 [unit]
@@ -264,6 +268,18 @@ str 10
 con 10
 history None.
 
+[unit]
+id 8
+name Eda
+race 1
+level 1
+xp 0
+hp 100
+maxHp 100
+str 10
+con 10
+history None.
+
 [death]
 name Odile Marsh
 floor 2
@@ -285,8 +301,19 @@ members 2,6,7
 name Party 2
 members 5
 
+[party]
+name Party 3
+members 8
+
 [camp]
 slots 1
+
+[sortie]
+number 10
+party 2
+floor 1
+departed 4200
+seed 79
 
 [sortie]
 number 8
