@@ -5,9 +5,20 @@
 // the game can remember. It plays a fixed grid of sorties -- every mission type, a spread of
 // difficulties, many seeds -- each on a freshly built world, and prints everything: the chronicle
 // the console shows, and then the state left behind (every unit's health, level, experience,
-// traits and injuries; essence; the record; the dead). The script compiles it once against a
-// baseline commit and once against the working tree and diffs the two outputs. Identical output,
-// character for character, is the pass.
+// traits and injuries by name; who is left in the party, in order; essence; the record; every
+// grave in full). The script compiles it once against a baseline commit and once against the
+// working tree and diffs the two outputs. Identical output, character for character, is the pass.
+//
+// A grid that never reaches a case proves nothing about it, so the run also counts the sorties
+// with a death, with a permanent injury, with essence found beyond a Retrieve's objective, and
+// with the floor taken and nobody left. The counts go to stderr, outside the diff, and any of
+// them at 0 makes it exit 1, which stops the script. Each case is counted on its own, not in
+// combination: of the sorties taken with nobody left, only one is a Retrieve, and it found no
+// extra, so this grid cannot see a Retrieve's extra lost when nobody is back.
+// tests/taken_by_nobody.cpp does, and has to keep passing alongside this one.
+//
+// incursionCount is NOT printed: when a sortie gets its number is the game's business. The number
+// itself is, in the heading and on the graves.
 //
 // It only uses the public API (resolveSortie, Sortie, Generator, Roster, Barracks, GameState), so
 // the same file compiles against old and new sources as long as that API holds. If a refactor has
@@ -31,10 +42,22 @@ static const char *typeName(ObjectiveType t)
     return "?";
 }
 
-static void printState(const Roster &roster, const GameState &state)
+static void printState(const Roster &roster, const Team &party, const GameState &state)
 {
     std::cout << "--- state: essence " << state.essence << ", record " << state.highestFloor
               << ", dead " << state.necropolis.records().size() << std::endl;
+    for (const DeathRecord &d : state.necropolis.records())
+    {
+        std::cout << "  grave: " << d.name << ", floor " << d.floorDied << ", sortie " << d.turn
+                  << ", " << d.cause << " |";
+        for (const std::string &s : d.skills)
+            std::cout << " " << s;
+        std::cout << std::endl;
+    }
+    std::cout << "  party:";
+    for (int id : party.getMembersIds())
+        std::cout << " " << id;
+    std::cout << std::endl;
     for (const Unit &u : roster.units())
     {
         std::cout << "  [" << u.getId() << "] lv " << u.getLevel() << " xp " << u.getExperience()
@@ -43,7 +66,10 @@ static void printState(const Roster &roster, const GameState &state)
                   << " |";
         for (const std::string &s : u.getSkills())
             std::cout << " " << s;
-        std::cout << " | injuries " << u.getInjuries().size() << std::endl;
+        std::cout << " | injuries " << u.getInjuries().size();
+        for (const Injury &injury : u.getInjuries())
+            std::cout << ", " << injury.name;
+        std::cout << std::endl;
     }
 }
 
@@ -58,10 +84,15 @@ int main()
     // to hopeless and dense around parity -- luck spans +-1/6, so the interesting outcomes (a Hold
     // that half breaks, a Slay one blow short) live between 85 and 115. The party varies with the
     // seed (size, summoning tier, wounds, greed) for the same reason: every branch has to fire.
-    const int percents[] = {60, 85, 92, 97, 100, 103, 108, 115, 140};
+    // LAST_LEGS is a row apart: a floor far too easy for one unit on 1 HP. They take it, and any
+    // incident on the way out kills them: a floor taken with nobody left, which the rest of the
+    // grid hardly ever reaches.
+    const int LAST_LEGS = 40;
+    const int percents[] = {LAST_LEGS, 60, 85, 92, 97, 100, 103, 108, 115, 140};
     const int SEEDS = 30;
 
     int cases = 0;
+    int withDeath = 0, withInjury = 0, withExtra = 0, takenByNobody = 0;
     for (ObjectiveType type : types)
         for (int percent : percents)
             for (int seed = 1; seed <= SEEDS; ++seed)
@@ -74,14 +105,20 @@ int main()
                 std::mt19937 genRng(static_cast<unsigned int>(seed * 7919 + percent));
                 Generator gen("resources", genRng);
                 barracks.create("A");
-                const int partySize = 1 + seed % 4;
-                for (int i = 0; i < partySize; ++i)
+                state.incursionCount = seed; // so a grave's sortie number is not 1 in every case
+                // One unit more than the party takes: the first on the roster stays at home. The
+                // rest join from the last to the first, so a party of two or more is never in the
+                // roster's order. A copy of the wrong units, or in the wrong order, plays differently.
+                const bool lastLegs = percent == LAST_LEGS;
+                const int partySize = lastLegs ? 1 : 1 + seed % 4;
+                for (int i = 0; i <= partySize; ++i)
                 {
                     int id = state.nextUnitId++;
                     roster.addUnit(gen.generateUnit(id, state.necropolis, SUMMON_TIERS[seed % 3]));
-                    barracks.assign(id, 0, roster);
                     Unit &u = roster.findUnitById(id);
-                    if (seed % 4 == 1) // already hurt: wipes and deaths need a party that can break
+                    if (lastLegs)
+                        u.takeDamage(u.getStats().getMaxHealth() - 1);
+                    else if (seed % 4 == 1) // already hurt: wipes and deaths need a party that can break
                         u.takeDamage(u.getStats().getMaxHealth() * 3 / 4);
                     if (seed % 5 == 0) // greedy enough that Retrieve stays until it is caught
                     {
@@ -89,6 +126,8 @@ int main()
                         u.addSkill("Curious");
                     }
                 }
+                for (int i = partySize; i > 0; --i)
+                    barracks.assign(roster.units().at(i).getId(), 0, roster);
 
                 // What the game's floorRoll adds up before luck: teamPower + teamFit.
                 int expected = 0;
@@ -112,14 +151,31 @@ int main()
                 sortie.departedAt = 0;
                 sortie.seed = static_cast<unsigned int>(seed * 104729 + difficulty * 31 + static_cast<int>(type));
 
+                const int essenceBefore = state.essence;
                 std::cout << "##### " << typeName(type) << " " << percent << "% d" << difficulty << " floor " << floor
                           << " seed " << sortie.seed << std::endl;
                 bool cleared = resolveSortie(sortie, barracks.at(0), roster, state, encounters, injuries);
                 std::cout << "--- cleared: " << (cleared ? "yes" : "no") << std::endl;
-                printState(roster, state);
+                printState(roster, barracks.at(0), state);
                 ++cases;
+
+                bool injured = false;
+                for (const Unit &u : roster.units())
+                    injured = injured || !u.getInjuries().empty();
+                if (injured) ++withInjury;
+                if (!state.necropolis.empty()) ++withDeath;
+                // A taken floor pays its own number; on a Retrieve, anything above that is extra.
+                if (cleared && state.essence > essenceBefore + floor) ++withExtra;
+                if (cleared && barracks.at(0).getMembersIds().empty()) ++takenByNobody;
             }
 
-    std::cerr << cases << " cases" << std::endl;
+    std::cerr << cases << " cases: " << withDeath << " with a death, " << withInjury
+              << " with a permanent injury, " << withExtra << " with extra essence, " << takenByNobody
+              << " taken with nobody left" << std::endl;
+    if (withDeath == 0 || withInjury == 0 || withExtra == 0 || takenByNobody == 0)
+    {
+        std::cerr << "FAIL: one of those is 0, so the grid proves nothing about it" << std::endl;
+        return 1;
+    }
     return 0;
 }
