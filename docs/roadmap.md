@@ -751,7 +751,8 @@ the fallen until then.
   there says anything new about home.
 - What home shows of them (built 2026-12-18). In the lists -- the roster and the parties -- each
   member of a party in the tower is one line with no figures,
-  `[3] Beatrice (2*) [Party 1, in the tower]`; the unit's sheet is the unit as it left, under
+  `[3] Beatrice (2*) [Party 1, in the tower]`, and on the roster the injuries it left with still
+  follow it (a missing hand stays missing; those taken up there wait); the unit's sheet is the unit as it left, under
   "In the tower. This is how they left.". The fallen look exactly like the living until the party
   is back, and `printSorties` reads nothing of what has happened up there.
   `app/tests/home_text.cpp` checks it at every step of 200 sorties.

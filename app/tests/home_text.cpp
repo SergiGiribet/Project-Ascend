@@ -12,15 +12,17 @@
 // The rule (decided 2026-12-16): home does not know what has happened up there until the party is
 // back. So, for as long as a sortie is out:
 //   - in the lists (the roster, the parties) each of its members is one line with no figures,
-//     "[3] Beatrice (2*) [Party 1, in the tower]";
+//     "[3] Beatrice (2*) [Party 1, in the tower]"; on the roster, the injuries it left with follow in
+//     red, as for anyone (Girquell, 2026-12-18: a missing hand stays missing), and none taken up there;
 //   - the unit's sheet is the unit as it left, under "In the tower. This is how they left.";
 //   - one who has fallen up there looks exactly like one who is still alive;
 //   - printSorties says nothing of what has happened up there.
 // The test plays real sorties step by step (advanceSortie) and, after every step until returnSortie,
 // prints every home screen that shows a unit or a sortie. Each must be byte for byte what it was when
-// the party had been sent and had not yet entered, and must have the shape above. It counts the steps
-// with somebody fallen, with a copy up there that no longer matches home and with essence waiting;
-// any of them at 0 means the case was not reached, and it fails.
+// the party had been sent and had not yet entered, and must have the shape above. It counts the units
+// in the tower with an injury from before they left, and the steps with somebody fallen, with a copy
+// up there that no longer matches home, with an injury taken up there and with essence waiting; any
+// of them at 0 means the case was not reached, and it fails.
 //
 // The printers take who is in the tower only from step 5 on. The shims below call them the new way
 // when that compiles and the old way when it does not, so the same file builds against the sources
@@ -36,6 +38,7 @@
 #include <sstream>
 
 static int failures = 0;
+static int awayWithOldInjury = 0; // units in the tower, checked, with an injury from before they left
 
 static void check(bool ok, const std::string &what)
 {
@@ -231,7 +234,16 @@ static void checkShape(const World &w, const std::string &screens, const std::st
         const Unit &u = w.roster.findUnitById(id);
         const std::string line = "  [" + std::to_string(id) + "] " + u.getName() + " (" + std::to_string(u.getRace())
                                  + "*) [Party 1, in the tower]";
-        check(has(roster, COLOR_CYAN + line + COLOR_RESET), when + ": the roster has no \"" + line + "\"");
+        // On the roster, the injuries it left with follow, in red, as for a unit at home.
+        std::string injured;
+        for (const Injury &injury : u.getInjuries())
+            injured += (injured.empty() ? "" : ", ") + injuryLabel(injury);
+        if (!injured.empty())
+            ++awayWithOldInjury;
+        const std::string rosterLine = COLOR_CYAN + line + COLOR_RESET
+                                       + (injured.empty() ? "" : std::string(" ") + COLOR_RED + "{" + injured + "}"
+                                                                     + COLOR_RESET);
+        check(has(roster, rosterLine), when + ": the roster has no \"" + withoutColour(rosterLine) + "\"");
         check(has(parties, line), when + ": the parties have no \"" + line + "\"");
 
         // The sheet: the unit as it left, with the line that says so after its name.
@@ -242,7 +254,7 @@ static void checkShape(const World &w, const std::string &screens, const std::st
     }
     for (const std::string &line : roster)
         if (line.find("in the tower") != std::string::npos)
-            check(line.find(" - ") == std::string::npos && line.find('{') == std::string::npos,
+            check(line.find(" - ") == std::string::npos,
                   when + ": a roster line of a unit in the tower carries figures: " + withoutColour(line));
     for (const std::string &line : parties)
         if (line.find("in the tower") != std::string::npos)
@@ -262,6 +274,20 @@ static void checkShape(const World &w, const std::string &screens, const std::st
           when + ": Home's roster line changed");
     check(has(roster, "  [6] Bea (1*) - Lv 1 - HP 60/100 - XP 0"), when + ": Bea's roster line changed");
     check(has(parties, "  [1] Home (1*) - Lv 1 - HP 100/100 - XP 0"), when + ": Home's party line changed");
+}
+
+// The injuries the copy up there has that its unit at home did not leave with.
+static std::vector<Injury> newInjuries(const World &w, const Unit &copy)
+{
+    std::vector<Injury> extra = copy.getInjuries();
+    for (const Injury &old : w.roster.findUnitById(copy.getId()).getInjuries())
+    {
+        const std::vector<Injury>::iterator same = std::find_if(extra.begin(), extra.end(), [&](const Injury &i)
+            { return i.name == old.name && i.strPenalty == old.strPenalty && i.conPenalty == old.conPenalty; });
+        if (same != extra.end())
+            extra.erase(same);
+    }
+    return extra;
 }
 
 // Figures of the copies up there that home has no business showing: a level, an XP or an HP that no unit
@@ -287,6 +313,16 @@ static void checkNoCopyFigures(const World &w, const std::string &screens, const
                 check(screens.find(f) == std::string::npos,
                       when + ": \"" + f + "\", " + c.getName() + "'s figure up there, is shown at home");
     }
+    // An injury taken up there: one the copy has beyond those its unit at home left with.
+    std::set<std::string> homeInjuries;
+    for (const Unit &u : w.roster.units())
+        for (const Injury &injury : u.getInjuries())
+            homeInjuries.insert(injuryLabel(injury));
+    for (const Unit &c : w.state.sorties.at(0).climbers)
+        for (const Injury &injury : newInjuries(w, c))
+            if (!homeInjuries.count(injuryLabel(injury)))
+                check(screens.find(injury.name) == std::string::npos,
+                      when + ": \"" + injury.name + "\", taken up there by " + c.getName() + ", is shown at home");
     const int pending = w.state.sorties.at(0).essence;
     if (pending > 0)
         check(screens.find("essence " + std::to_string(w.state.essence + pending)) == std::string::npos
@@ -313,7 +349,7 @@ int main()
     const std::vector<Injury> injuries = loadInjuries("resources/injuries.txt");
 
     const unsigned SEEDS = 200;
-    int steps = 0, withFallen = 0, withAllFallen = 0, withCopyChanged = 0, withEssence = 0;
+    int steps = 0, withFallen = 0, withAllFallen = 0, withCopyChanged = 0, withNewInjury = 0, withEssence = 0;
     std::string dumped;
     for (unsigned seed = 0; seed < SEEDS; ++seed)
     {
@@ -335,6 +371,9 @@ int main()
                 ++withAllFallen;
             if (copyChanged(w))
                 ++withCopyChanged;
+            if (std::any_of(w.sortie().climbers.begin(), w.sortie().climbers.end(),
+                            [&](const Unit &c) { return !newInjuries(w, c).empty(); }))
+                ++withNewInjury;
             if (w.sortie().essence > 0)
                 ++withEssence;
             check(now == sent, when + ": home changed while the party is up there");
@@ -349,7 +388,12 @@ int main()
 
     std::cout << "  " << steps << " steps checked: " << withFallen << " with somebody fallen, " << withAllFallen
               << " with all of them, " << withCopyChanged << " with a copy that no longer matches home, "
-              << withEssence << " with essence waiting" << std::endl;
+              << withNewInjury << " with an injury taken up there, " << withEssence << " with essence waiting"
+              << std::endl;
+    std::cout << "  " << awayWithOldInjury << " units in the tower checked with an injury from before they left"
+              << std::endl;
+    check(awayWithOldInjury > 0, "nobody in the tower had an injury from before: the case is not reached");
+    check(withNewInjury > 0, "nobody took an injury up there: the case is not reached");
     check(withFallen > 0, "nobody fell up there: the case is not reached");
     check(withAllFallen > 0, "no party fell whole up there: the case is not reached");
     check(withCopyChanged > 0, "no copy up there ever differed from home: the case is not reached");

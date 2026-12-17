@@ -78,9 +78,11 @@ public:
     //       party a unit belongs to and not merely that it belongs to one; else in trainerIds ->
     //       magenta "[trainer]"; else in traineeIds -> blue "[trainee]"; otherwise printed plain.
     //       Any permanent injuries are appended in red as "{name (-cost), ...}".
-    //       A unit in awayIds gets towerLine instead, in cyan: no figures and no injuries. What home
-    //       has of it is how it left, and what has happened to it since is up there until the party
-    //       is back -- the fallen among them look exactly like the living (decided 2026-12-16).
+    //       A unit in awayIds gets towerLine instead, in cyan, with no figures: what home has of it is
+    //       how it left, and what has happened to it since is up there until the party is back -- the
+    //       fallen among them look exactly like the living (decided 2026-12-16). Its injuries follow
+    //       as for anyone else: they are the ones it left with, and a missing hand stays missing
+    //       (Girquell, 2026-12-18). Injuries taken up there are on the sortie's copy, not here.
 
 private:
     std::vector<Unit> units_;
