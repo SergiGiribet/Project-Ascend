@@ -52,6 +52,7 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
 //       If the floor is new its objective is rolled here and cached in state.floorObjectives, so
 //       what the player was shown is what they will face. The seed is drawn from `rng` here and
 //       never again: from this line on, the sortie owes nothing to anything that happens at home.
+//       The sortie does not carry the party yet: advanceSortie copies it as they enter.
 
 // What one step of a floor came to. Ongoing goes first on purpose: it is what a forgotten
 // initialisation gets, and one step too many costs a round, while a floor wrongly taken is a
@@ -62,40 +63,51 @@ enum class StepResult {
     Lost,               // the floor held them: wiped, driven off, or out of rounds
 };
 
-StepResult advanceSortie(Sortie &sortie, Team &team, Roster &roster, GameState &state,
+StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster, const GameState &state,
                          const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries);
 // Pre: `team` must be the party named by sortie.partyIndex, sortie.number must be set (the heading
 //      and the graves carry it), and the floor's objective must already be in
-//      state.floorObjectives. Calling again after Cleared or Lost is a bug.
+//      state.floorObjectives (throws std::out_of_range otherwise). The sortie carries its party
+//      exactly when it is on its floor (sortie.fs), as launchSortie makes it and loadGame lets it
+//      through. Calling again after Cleared or Lost is a bug.
 // Post: Does ONE thing per call. If the party has not entered yet (sortie.fs is empty) it enters --
-//       the heading, the encounter, the trait roll -- and returns Ongoing. Otherwise it plays one
-//       step and returns what that step came to. What a step does to the world it does there and
-//       then: wounds land, the dead leave the party and the roster and enter the Necropolis, and
-//       essence and experience are paid. Only the telling waits. It prints NOTHING: what happened
-//       is added to the end of sortie.chronicle. It does not close the sortie either: after Cleared
-//       or Lost the tower record is still the old one, and returnSortie brings the party back.
+//       the copy of the party, the heading, the encounter, the trait roll -- and returns Ongoing.
+//       Otherwise it plays one step and returns what that step came to.
+//       It changes nothing but `sortie`: `team`, `roster` and `state` are const, and the compiler is
+//       what says so. The copy is taken from them as the party enters (sortie.climbers, in the
+//       party's order), and from then on every step plays on it: wounds and injuries land on the
+//       copies, experience and levels are gained by them, the essence paid goes to sortie.essence,
+//       and whoever falls leaves the copies for sortie.fallen, with the grave made there and then
+//       from the copy as it is at that moment. At home nothing moves until returnSortie: the fallen
+//       are still on the roster and in the party, and counted.
+//       It prints NOTHING: what happened is added to the end of sortie.chronicle. It does not close
+//       the sortie either: after Cleared or Lost, returnSortie brings the party back.
 //       Everything carried from one call to the next lives in `sortie`, which is why it takes it
 //       by reference -- and it is what the save stores.
 
 void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster, GameState &state);
 // Pre: `team` must be the party named by sortie.partyIndex, and the last advanceSortie on this
 //      sortie must have returned Cleared (cleared == true) or Lost (cleared == false). Call it
-//      once per sortie.
-// Post: The party is back and the player reads about it: prints sortie.chronicle, and only then
-//       raises state.highestFloor if the floor was new and taken, and prints the closing lines.
-//       The dead are already gone by now: each step struck its own. It does purge the party once
-//       more, which today finds nobody. The sortie is left as it was; dropping it, and the
-//       chronicle with it, is the caller's job.
+//      once per sortie: everything it applies, it applies again if called twice.
+// Post: The party is back, and everything that happened up there reaches home, all of it and only
+//       now: sortie.essence is added to state.essence; each of sortie.fallen, in the order they fell,
+//       is inscribed in the Necropolis and taken off the roster; each of sortie.climbers replaces its
+//       unit on the roster as it came down (wounds, injuries, traits, experience, level); the party is
+//       purged of its dead; and state.highestFloor rises if the floor was new and taken. Only then
+//       is it told: sortie.chronicle, then the closing lines. Nothing is printed or read in between.
+//       By the Pre the sortie carries its party: advanceSortie copies it as they enter.
+//       The sortie is left as it was; dropping it, and the chronicle with it, is the caller's job.
 
 bool resolveSortie(const Sortie &sortie, Team &team, Roster &roster, GameState &state,
                    const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries);
 // Pre: `team` must be the party named by sortie.partyIndex, and the floor's objective must already
 //      be in state.floorObjectives -- launchSortie is what puts it there.
-// Post: Plays the floor out with advanceSortie and brings the party back with returnSortie, so the
-//       whole chronicle is printed at the end, in one piece. Writes down what it cost: essence and
-//       experience awarded, the dead struck from the roster and entered in the Necropolis, the
-//       survivors' wounds kept, and state.highestFloor raised if the floor was new and taken.
-//       Returns whether the floor was taken. `sortie` itself is left untouched.
+// Post: Plays the floor out with advanceSortie, on a copy of `sortie`, and brings the party back with
+//       returnSortie, so the whole chronicle is printed at the end, in one piece, and what it cost
+//       reaches home there, once: essence and experience awarded, the dead struck from the roster and
+//       entered in the Necropolis, the survivors' wounds kept, and state.highestFloor raised if the
+//       floor was new and taken. Returns whether the floor was taken. `sortie` itself is left
+//       untouched.
 //       Takes no rng and must not: it builds its own from sortie.seed. That is what makes looking
 //       twice give the same answer, and what stops anything the player did at home while the party
 //       was away from reaching into the tower.
@@ -106,7 +118,9 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 // Pre: Every sortie in state.sorties must name a party that still exists.
 // Post: Brings the world up to the present. Any sortie whose time is up is taken out of
 //       state.sorties and played out -- printing everything that happened up there, in one go,
-//       because nobody was watching. state.lastSeen is advanced to now.
+//       because nobody was watching. Each one that comes back gets one tick of the camp and one rest
+//       of its own, right after it: once per sortie back, never per step and never per call.
+//       state.lastSeen is advanced to now.
 //       When several are due at once they are played out in the order they came back, not the
 //       order they left; back at the same moment, the lower number goes first. Each one leaves
 //       state.sorties only as its turn comes, so the rest that resting heals never includes a unit
@@ -128,8 +142,10 @@ bool partyIsAway(const GameState &state, int partyIndex);
 // Pre: None.
 // Post: Returns whether that party is inside the tower right now -- that is, whether any sortie in
 //       state.sorties names it. A party that is away must not be sent again, disbanded, or have its
-//       members moved: the replay that resolves the sortie assumes the party is exactly as it was
-//       the moment it left, and every guard in the game exists to keep that true.
+//       members moved: the sortie plays on a copy of the party taken as it entered, and returnSortie
+//       writes that copy back over the same units and purges the same party. A member moved or
+//       trained at home in the meantime would have what was done to it overwritten, or come back
+//       to a party that no longer names it. Every guard in the game exists to keep that true.
 
 bool unitIsAway(const GameState &state, const Barracks &barracks, int unitId);
 // Pre: None.
@@ -140,9 +156,10 @@ bool unitIsAway(const GameState &state, const Barracks &barracks, int unitId);
 std::vector<int> awayUnitIds(const GameState &state, const Barracks &barracks);
 // Pre: Every sortie in state.sorties must name a party that still exists.
 // Post: Returns the ids of every unit inside the tower right now -- the members of each party that
-//       has a sortie in state.sorties, in sortie order -- and an empty vector when nobody is out.
-//       This is who must not be touched at home: catchUp hands it to Roster::healRested so that
-//       resting never reaches a unit whose sortie has not been played out yet.
+//       has a sortie in state.sorties, in sortie order, the fallen among them until the party is
+//       back -- and an empty vector when nobody is out. This is who must not be touched at home:
+//       catchUp hands it to Roster::healRested so that resting never reaches a unit whose state
+//       belongs to a sortie that is not back yet.
 
 void disbandParty(Postings &postings, GameState &state, int index);
 // Pre: 0 <= index < postings.barracks().count() (throws std::out_of_range otherwise), and that

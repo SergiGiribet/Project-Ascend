@@ -26,6 +26,13 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 //       A sortie from a save older than Sortie::number gets the next numbers in
 //       state.incursionCount, in the order of the list, so loading the same file twice gives the
 //       same numbers.
+//       The [climber] and [fallen] blocks after a [sortie] go back into that sortie, in the order
+//       written; one before any [sortie] throws std::runtime_error, and so does a [fallen] without
+//       an id. No two sorties name the same party; a sortie carries its party exactly when it is
+//       on its floor (has a mission line); and one that carries it loads only if every member of
+//       that party is in it exactly once, as a [climber] or as a [fallen], and nobody else is.
+//       Otherwise loading throws std::runtime_error, saying which unit, party and sortie. A save
+//       from before these blocks loads only if none of its sorties had entered its floor.
 
 
 #endif

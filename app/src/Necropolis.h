@@ -13,8 +13,12 @@
 //   - skills      : traits it had, to generate "marked" successors.
 //
 // Responsibilities:
-//   - addDeath(const Unit &u, int floor, const std::string &cause, int turn): builds the record from the
-//     unit JUST BEFORE the roster erases it (register first, then remove — order matters).
+//   - makeDeathRecord(const Unit &u, int floor, const std::string &cause, int turn): the grave a unit
+//     gets, built from the unit as it is at that moment. A sortie makes it when one of its party falls,
+//     from its own copy, and keeps it until the party is back (Sortie::fallen).
+//   - addDeath(...): makes the record and appends it, for a death home learns of at once -- today, the
+//     scout. Called JUST BEFORE the roster erases the unit (register first, then remove).
+//   - addRecord(record): appends a record made earlier -- by a sortie, on its return, or by the save.
 //   - pickRandom(rng): returns a random record, used by the generator to create hooks (step 6).
 //   - print(): lists the fallen (for the "Visit Necropolis" menu).
 //
@@ -38,6 +42,11 @@ struct DeathRecord {
     std::vector<std::string> skills;
 };
 
+DeathRecord makeDeathRecord(const Unit &unit, int floor, const std::string &cause, int turn);
+// Pre: None.
+// Post: Returns the grave of `unit` as it is now: its name and its traits at this moment, plus floor,
+//       cause and turn. Appends nothing anywhere: where the record goes, and when, is the caller's.
+
 class Necropolis {
     public:
         Necropolis();
@@ -46,14 +55,16 @@ class Necropolis {
 
         void addDeath(const Unit &unit, int floor, const std::string &cause, int turn);
         // Pre: unit must still exist (call BEFORE removing it from the roster).
-        // Post: Appends a DeathRecord (name and traits taken from the unit, plus floor, cause
-        //       and turn) to the registry.
+        // Post: Appends makeDeathRecord(unit, floor, cause, turn) to the registry. For a death home
+        //       learns of the moment it happens -- the scout's. A party's dead do not come here: their
+        //       graves are made in the tower and wait in the sortie until the party is back.
 
         void addRecord(const DeathRecord &record);
         // Pre: None.
-        // Post: Appends record as it is. This is for LOADING, not for dying: addDeath builds a record
-        //       from a unit that is still on the roster, and on load there is no unit left to build it
-        //       from. Keeping them apart is what stops a loaded game from having to invent one.
+        // Post: Appends record as it is. For a record made earlier, when there is no unit left to
+        //       build it from: returnSortie, with the graves its party dug up there, in the order they
+        //       fell; and loadGame. Keeping this apart from addDeath is what stops either of them from
+        //       having to invent a grave from a unit that is not what it was when it fell.
 
         bool empty() const;
         // Pre: None

@@ -2,22 +2,39 @@
 #define SORTIE_H
 
 #include "FloorState.h"
+#include "Necropolis.h"
+#include "Unit.h"
 
 #include <optional>
 #include <random>
 #include <string>
+#include <vector>
+
+// One of the party who fell up there: the grave as it will read, made at the moment of the fall, and
+// which unit it was, so that the roster knows who to let go of once home hears of it.
+struct Fallen {
+    int unitId = 0;
+    DeathRecord record{};
+};
 
 // A party that is inside the tower right now.
 //
 // What is stored here is only what cannot be worked out again: the sortie's number, which party
 // went, where, when they left and the seed -- and, once they are on the floor, where the floor
-// stands, where the rng's sequence has got to and the chronicle of the steps already played. How
-// long the sortie takes and when they are due are worked out from these whenever anyone asks, never
-// stored.
+// stands, where the rng's sequence has got to, the chronicle of the steps already played and the
+// party as it stands up there. How long the sortie takes and when they are due are worked out from
+// these whenever anyone asks, never stored.
 //
-// A sortie is played on the REAL units, not on copies: the party is physically in the tower, and
-// every step it plays hurts the people in it, there and then. What must hold is that nothing at
-// home reaches in -- Roster::healRested is handed awayUnitIds for exactly that.
+// The base stays fully playable while a party is up there, and what happens up there reaches home
+// only when the party is back (decided 2026-12-16). So the sortie carries its party: as they enter,
+// it copies each member from the roster (climbers), and every step plays on those copies -- a wound
+// lands on the copy, a level is gained by the copy, the essence the floor pays waits here (essence),
+// and a unit that falls leaves the copies for `fallen`, with its grave already dug from the copy as
+// it was at that moment. Home sees none of it: the units stay on the roster as they left, the dead
+// among them, and are counted as they always were. returnSortie brings all of it home at once.
+// What must still hold is that nothing at home reaches in either -- the party cannot be changed while
+// it is away, and Roster::healRested is handed awayUnitIds so that resting does not touch the units
+// whose state is the sortie's.
 //
 // The save tells what has already happened up there, and in plain words: the chronicle is in it. It
 // does not tell how a floor still in progress ends: the rolls to come have not been made, and the
@@ -44,6 +61,23 @@ struct Sortie {
                                     // the party is back (returnSortie). Empty until they enter. Whole
                                     // lines only, the last one ended too: the save stores it by lines.
                                     // Plain text, no colour codes: colour belongs to whoever prints it.
+    std::vector<Unit> climbers;     // The party as it stands up there, one copy per member still alive,
+                                    // in the party's order. Empty until the party enters (advanceSortie
+                                    // takes the copy); empty again if the floor takes them all.
+    std::vector<Fallen> fallen;     // Those who fell up there, in the order they fell. Their units are
+                                    // still on the roster: returnSortie takes them off, and inscribes
+                                    // the graves in this order.
+    int essence = 0;                // What the tower has paid them so far: the floor, and a Retrieve's
+                                    // extra. returnSortie adds it to GameState::essence.
 };
+
+// Whether the sortie carries its party yet: once it does, climbers and fallen between them hold every
+// member, so they cannot both be empty -- a party with nobody in it is never sent. It does exactly
+// when fs has a value: the copy is taken as they enter, and loadGame refuses a save where the two
+// disagree.
+inline bool carriesParty(const Sortie &sortie)
+{
+    return !sortie.climbers.empty() || !sortie.fallen.empty();
+}
 
 #endif

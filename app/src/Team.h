@@ -1,8 +1,9 @@
 // Team is one party: the set of units chosen to enter a floor together. The player may keep
 // several, so a Team carries a name; Barracks owns them all.
-// IMPORTANT: it does NOT store Unit objects. Storing Units would store COPIES, and damage/XP dealt during
-// an incursion would be applied to the copies while the roster stayed untouched. Instead, Team stores the
-// ids of its members (std::vector<int>) and resolves them through the Roster when needed.
+// IMPORTANT: it does NOT store Unit objects. Storing Units would store COPIES, and whatever happened to the
+// copies would never reach the roster. Instead, Team stores the ids of its members (std::vector<int>) and
+// resolves them through the Roster when needed. The one place that does want copies is a party in the
+// tower: the Sortie keeps its own (Sortie::climbers), on purpose, and returnSortie writes them back.
 //
 // Responsibilities:
 //   - Add a member by id, for Barracks only (validating it exists in the roster and is not already

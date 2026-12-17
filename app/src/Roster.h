@@ -65,8 +65,8 @@ public:
     // Post: Restores to full health every unit NOT in notRestingIds -- the bench and the camp.
     //       Units in the list keep their wounds. Who belongs in it is the caller's business, not the
     //       roster's: catchUp passes the party that just came down, which carries its wounds into
-    //       the next sortie, and every unit still in the tower, whose sortie has not been played out.
-    //       Permanent injuries are never healed, by either path.
+    //       the next sortie, and every unit still in the tower, whose state belongs to its sortie
+    //       until the party is back. Permanent injuries are never healed, by either path.
 
     // Display --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
     void printRoster(const std::map<int, std::string> &partyTags, const std::vector<int> &trainerIds, const std::vector<int> &traineeIds) const;

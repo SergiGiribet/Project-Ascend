@@ -1,5 +1,6 @@
 #include "SaveGame.h"
 
+#include <algorithm>
 #include <fstream>
 #include <stdexcept>
 #include <sstream>
@@ -137,7 +138,10 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
     }
 
     // Last of all. A sortie names a party by INDEX, so every [party] block has to have been read and
-    // turned into a real party before this one means anything.
+    // turned into a real party before this one means anything. Each is followed by the party it
+    // carries, if it carries one yet: a [climber] per member alive up there, then a [fallen] per
+    // member dead, in the order they fell. A sortie that does not carry it yet writes exactly what it
+    // did before there was anything to carry, essence included: none.
     for (const Sortie &s : state.sorties)
     {
         out << "\n[sortie]\n";
@@ -146,6 +150,8 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
         out << "floor " << s.floor << "\n";
         out << "departed " << s.departedAt << "\n";
         out << "seed " << s.seed << "\n";
+        if (carriesParty(s))
+            out << "essence " << s.essence << "\n";
 
         if (s.fs)
         {
@@ -198,6 +204,21 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
                 out << " " << textLine;
             out << "\n";
         }
+
+        for (const Unit &u : s.climbers)
+        {
+            out << "\n[climber]\n";
+            writeUnit(out, u);
+        }
+
+        // The grave as it was dug, and whose it is: that unit is still on the roster until the party is
+        // back, and the record alone does not say which one it was.
+        for (const Fallen &f : s.fallen)
+        {
+            out << "\n[fallen]\n";
+            out << "id " << f.unitId << "\n";
+            writeDeath(out, f.record);
+        }
     }
 }
 
@@ -218,6 +239,14 @@ struct PendingDeath
     std::string name, cause;
     int floor = 0, turn = 0;
     std::vector<std::string> skills;
+};
+
+// A [fallen] block: a death, and the id of the unit it belongs to.
+struct PendingFallen
+{
+    int id = 0;
+    bool hasId = false;     // without an id the grave belongs to nobody on the roster: refused
+    PendingDeath death;
 };
 
 // A party is read as a name and a list of ids, and only turned into a real one once the
@@ -336,6 +365,89 @@ static Report buildReport(const PendingReport &p)
     return r;
 }
 
+// A sortie that carries its party has to carry exactly that party: every member of it once, as a
+// [climber] or as a [fallen], and nobody else. Anything else would write a unit back twice, bury one
+// who stays alive at home, bring home one who never went or leave one up there for good -- so the
+// save is refused instead of guessed at, each way with its own message. And it carries it exactly when
+// it is on its floor: the copy is taken as they enter, so a sortie on its floor with no party to it has
+// lost its party, and one with a party but no floor was never written by the game. A sortie sent and
+// not entered carries nothing, and has nothing else to check. It runs once every block is in, so the
+// order the [climber] and [fallen] blocks were written in does not matter.
+static void checkCarriedParty(const Sortie &sortie, const Roster &roster, const Barracks &barracks)
+{
+    if (sortie.fs && !carriesParty(sortie))
+        throw std::runtime_error("Save file has sortie " + std::to_string(sortie.number)
+                                 + " on its floor, but no [climber] or [fallen] block for its party");
+    if (!sortie.fs && carriesParty(sortie))
+        throw std::runtime_error("Save file has [climber] or [fallen] blocks for sortie "
+                                 + std::to_string(sortie.number) + ", which is not on its floor yet");
+    if (!carriesParty(sortie))
+        return;
+    const std::string where = " in sortie " + std::to_string(sortie.number);
+    auto climbersWith = [&](int id)
+    {
+        return std::count_if(sortie.climbers.begin(), sortie.climbers.end(),
+                             [id](const Unit &u) { return u.getId() == id; });
+    };
+    auto fallenWith = [&](int id)
+    {
+        return std::count_if(sortie.fallen.begin(), sortie.fallen.end(),
+                             [id](const Fallen &f) { return f.unitId == id; });
+    };
+    static const std::vector<int> nobody;
+    const std::vector<int> &members = sortie.partyIndex >= 0 && sortie.partyIndex < barracks.count()
+                                          ? barracks.at(sortie.partyIndex).getMembersIds()
+                                          : nobody;
+    // Every member is on the roster (a party only takes units that are), so a unit that is not is
+    // not in the party either -- but that is the plainer thing to say about it.
+    auto oneOfTheParty = [&](int id, const std::string &block)
+    {
+        if (!roster.contains(id))
+            throw std::runtime_error("Save file has a [" + block + "] block for a unit not on the roster: "
+                                     + std::to_string(id));
+        if (std::find(members.begin(), members.end(), id) == members.end())
+            throw std::runtime_error("Save file has a [" + block + "] block for unit " + std::to_string(id)
+                                     + ", who is not in the sortie's party" + where);
+    };
+
+    for (const Unit &u : sortie.climbers)
+    {
+        oneOfTheParty(u.getId(), "climber");
+        if (climbersWith(u.getId()) > 1)
+            throw std::runtime_error("Save file has two [climber] blocks for unit "
+                                     + std::to_string(u.getId()) + where);
+    }
+    for (const Fallen &f : sortie.fallen)
+    {
+        oneOfTheParty(f.unitId, "fallen");
+        if (fallenWith(f.unitId) > 1)
+            throw std::runtime_error("Save file has two [fallen] blocks for unit "
+                                     + std::to_string(f.unitId) + where);
+        if (climbersWith(f.unitId) > 0)
+            throw std::runtime_error("Save file has unit " + std::to_string(f.unitId)
+                                     + " as both a [climber] and a [fallen]" + where);
+    }
+    for (int id : members)
+        if (climbersWith(id) + fallenWith(id) == 0)
+            throw std::runtime_error("Save file has no [climber] or [fallen] block for unit "
+                                     + std::to_string(id) + " of the sortie's party" + where);
+}
+
+// A party is in the tower at most once: main sends none that partyIsAway, catchUp takes every sortie
+// of a party off the list together, and disbandParty shifts the indices of the others without ever
+// making two meet. Two sorties naming one party would bring the same units home twice, so the save
+// is refused. The party is named as the save writes it, by its index.
+static void checkOneSortiePerParty(const std::vector<Sortie> &sorties)
+{
+    for (size_t i = 0; i < sorties.size(); ++i)
+        for (size_t j = i + 1; j < sorties.size(); ++j)
+            if (sorties[i].partyIndex == sorties[j].partyIndex)
+                throw std::runtime_error("Save file has two sorties for party "
+                                         + std::to_string(sorties[i].partyIndex) + ": sortie "
+                                         + std::to_string(sorties[i].number) + " and sortie "
+                                         + std::to_string(sorties[j].number));
+}
+
 bool loadGame(const std::string &path, GameState &state, Roster &roster,
               Barracks &barracks, TrainingCamp &camp)
 {
@@ -343,8 +455,9 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
     if (!in)
         return false;
 
-    PendingUnit pending;
+    PendingUnit pending;   // a [unit], or a [climber]: the same fields
     PendingDeath dying;
+    PendingFallen falling;
     PendingCamp onCamp;
     PendingParty onParty;
     PendingFloor onFloor;
@@ -354,6 +467,15 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
                        // the floor state: its block opens with the "mission" line, which creates
                        // fs and picks the alternative every field after it is written into.
     std::string section;
+
+    // The sortie a [climber] or [fallen] block belongs to: the last one read, which saveGame writes
+    // right before them.
+    auto lastSortie = [&]() -> Sortie &
+    {
+        if (state.sorties.empty())
+            throw std::runtime_error("Save file has a [" + section + "] block before any [sortie]");
+        return state.sorties.back();
+    };
 
     auto closeSection = [&]()
     {
@@ -380,6 +502,17 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
         else if (section == "sortie")
         {
             state.sorties.push_back(onSortie);
+        }
+        else if (section == "climber")
+            lastSortie().climbers.push_back(buildUnit(pending));
+        else if (section == "fallen")
+        {
+            // returnSortie takes the unit off the roster by this id; without one the grave belongs
+            // to nobody. Who the id names is checked with the rest of the party (checkCarriedParty).
+            Sortie &sortie = lastSortie();
+            if (!falling.hasId)
+                throw std::runtime_error("Save file has a [fallen] block without an id");
+            sortie.fallen.push_back(Fallen{falling.id, buildDeath(falling.death)});
         }
         else if (section == "party")
         {
@@ -439,6 +572,22 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             continue;
         }
 
+        if (line == "[climber]")
+        {
+            closeSection();
+            section = "climber";
+            pending = PendingUnit();
+            continue;
+        }
+
+        if (line == "[fallen]")
+        {
+            closeSection();
+            section = "fallen";
+            falling = PendingFallen();
+            continue;
+        }
+
         if (line == "[party]")
         {
             closeSection();
@@ -487,6 +636,24 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             continue;
         }
 
+        if (section == "climber")
+        {
+            readUnitField(pending, key, value);
+            continue;
+        }
+
+        if (section == "fallen")
+        {
+            if (key == "id")
+            {
+                falling.id = std::stoi(value);
+                falling.hasId = true;
+            }
+            else
+                readDeathField(falling.death, key, value);
+            continue;
+        }
+
         if (section == "camp")
         {
             if (key == "slots")
@@ -512,6 +679,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             else if (key == "floor")        onSortie.floor      = std::stoi(value);
             else if (key == "departed")     onSortie.departedAt = std::stoll(value);
             else if (key == "seed")         onSortie.seed       = static_cast<unsigned int>(std::stoul(value));
+            else if (key == "essence")      onSortie.essence    = std::stoi(value);
             else if (key == "chronicle")    onSortie.chronicle += value + "\n";
             else if (key == "mission")
             {
@@ -616,6 +784,10 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
     for (Sortie &s : state.sorties)
         if (s.number == 0)
             s.number = ++state.incursionCount;
+
+    checkOneSortiePerParty(state.sorties);
+    for (const Sortie &s : state.sorties)
+        checkCarriedParty(s, roster, barracks);
 
     return true;
 }
