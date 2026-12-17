@@ -281,10 +281,13 @@ static void checkShape(const World &w, const std::string &screens, const std::st
         if (line.find("in the tower") != std::string::npos)
             check(line.find(" - ") == std::string::npos, when + ": a party line of a unit in the tower carries figures: "
                                                              + line);
-    // A hook is on the sheet and in no list of parties, at home (Home) or up there (Ciro).
+    // A hook is on the sheet and in no list of parties, at home (Home) or up there (Ciro). Only a unit
+    // that has one is checked and counted: an empty hook is in every line, and would prove nothing.
     for (const int id : {1, 4})
     {
         const std::string &hook = w.roster.findUnitById(id).getHook();
+        if (hook.empty())
+            continue;
         ++membersWithHook;
         check(screens.find("== parties\n") != std::string::npos
                   && std::none_of(parties.begin(), parties.end(),
