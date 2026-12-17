@@ -518,6 +518,10 @@ int main()
         // Sortie 10 sent and not entered, with Eda (Party 3) already copied up there.
         {"\nseed 79",                "\nseed 79\nessence 0\n\n[climber]\nid 8\nname Eda",
          "runtime_error: Save file has [climber] or [fallen] blocks for sortie 10, which is not on its floor yet", ""},
+        // The same with Eda fallen instead: the whole party as [fallen] and no [climber]. A check that
+        // looked only for climbers would let it load, as if the party had died before entering.
+        {"\nseed 79",                "\nseed 79\nessence 0\n\n[fallen]\nid 8\nname Eda",
+         "runtime_error: Save file has [climber] or [fallen] blocks for sortie 10, which is not on its floor yet", ""},
         {"\nturn 8\nskills Alert",  "\nturn x\nskills Alert",   "invalid_argument", ""},
         {"\nturn 8\nskills Alert",  "\nturn 8\nskills Alert,",  "", "\nturn 8\nskills Alert"},
         {"\n[camp]",                "\n[climber]\nid 3\n\n[camp]",
