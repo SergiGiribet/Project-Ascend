@@ -140,6 +140,23 @@ static void narrateMoved(const std::vector<Postings::Moved> &moved, const Postin
     }
 }
 
+// Brings the world up to now and saves it before the player is asked anything: called at the start of
+// every round of the main menu and of the tower submenu (Girquell, 2026-12-18), so a party that comes
+// back while the player is in the tower is told there, whole, and is home there. catchUp tells each
+// return as it lands -- heading, chronicle, graves, result, those who came back, the camp after it --
+// and does nothing when nothing is due, so calling it again finds nothing more to do.
+// The save is right after it, every time: a return plays out the same from its seed whenever it is
+// played, but the camp tick after it draws on this session's rng, and closing the window before the
+// save would let the player roll it again. Not only when something came back: catchUp always moves
+// lastSeen, and once it plays steps (6c-3) it will change a sortie without bringing it home.
+static void catchUpAndSave(Postings &postings, Roster &roster, GameState &state,
+                           const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries,
+                           std::mt19937 &rng, SaveWarning &saveWarning)
+{
+    catchUp(postings, roster, state, encounters, injuries, rng);
+    saveOrWarn("save.txt", state, roster, postings.barracks(), postings.camp(), saveWarning);
+}
+
 static Postings loadPostings(GameState &state, Roster &roster, bool &returning,
                              std::vector<Postings::Moved> &moved)
 {
@@ -189,13 +206,7 @@ int main()
 
         do
         {
-            catchUp(postings, roster, state, encounters, injuries, rng);
-            // Saved before the first key (Girquell, 2026-12-18): a return plays out the same from its
-            // seed whenever it is played, but the camp tick after it draws on this session's rng, and
-            // closing the window here would let the player roll it again. Every time, not only when
-            // something came back: catchUp always moves lastSeen, and once it plays steps (6c-3) it
-            // will change a sortie without bringing it home. One more small write per round.
-            saveOrWarn("save.txt", state, roster, postings.barracks(), postings.camp(), saveWarning);
+            catchUpAndSave(postings, roster, state, encounters, injuries, rng, saveWarning);
             printSorties(state, postings.barracks());
             Menu();
             printStatus(state);
@@ -518,6 +529,9 @@ int main()
             {
                 do
                 {
+                    // A party due while the player is in here comes back here, not only once they
+                    // are back at the main menu: otherwise it stays "already in the tower".
+                    catchUpAndSave(postings, roster, state, encounters, injuries, rng, saveWarning);
                     IncursionMenu();
                     printStatus(state);
                     choice = readChoice();
