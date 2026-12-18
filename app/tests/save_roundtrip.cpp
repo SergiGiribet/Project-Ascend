@@ -31,7 +31,7 @@
 
 // Everything a unit and a grave can carry, and one of each carrying the least; a party at home and
 // one mid-floor, carrying its one member. The rng line is added by goodSave: 624 numbers are nothing to write by hand.
-static const char *const BEFORE_RNG = R"(version 1
+static const char *const BEFORE_RNG = R"(version 2
 essence 41
 lastSeen 5000
 highestFloor 3
@@ -138,6 +138,8 @@ maxHp 100
 str 10
 con 10
 history None.
+
+[end]
 )";
 
 static std::string goodSave()
@@ -222,7 +224,7 @@ static std::string firstDifference(const std::string &expected, const std::strin
 // first. At home the roster still has all three as they left. Berta's party and Eda's each have a
 // sortie of their own that has not entered yet, one written before the carrying sortie and one after.
 // The rng line goes in between, as in goodSave.
-static const char *const CARRYING_BEFORE_RNG = R"(version 1
+static const char *const CARRYING_BEFORE_RNG = R"(version 2
 essence 41
 lastSeen 5000
 highestFloor 3
@@ -384,6 +386,8 @@ party 1
 floor 1
 departed 4500
 seed 78
+
+[end]
 )";
 
 static std::string carryingSave()
@@ -472,6 +476,9 @@ int main()
          "runtime_error: Save file has floor state before its mission line: round", ""},
         {"\nrng ",                  "\nrng x",
          "runtime_error: Save file has an unreadable rng state", ""},
+        // Cut short: everything there but the marker that says it is whole.
+        {"\n[end]",                 "",
+         "runtime_error: Save file ends before its end marker", ""},
         // As a build from before the sortie carried its party wrote it: on its floor, and no party.
         {"\n[climber]\nid 5\nname Berta\nrace 1\nlevel 1\nxp 0\nhp 100\nmaxHp 100\nstr 10\ncon 10\nhistory None.", "",
          "runtime_error: Save file has sortie 8 on its floor, but no [climber] or [fallen] block for its party", ""},

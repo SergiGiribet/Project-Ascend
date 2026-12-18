@@ -8,6 +8,15 @@
 #include <stdexcept>
 #include <sstream>
 
+// The version the game writes, and the line that closes every save of that version. A save is read
+// from the top, so a cut always keeps its first line and loses its last: the version says whether the
+// marker has to be there, and only a save that has it is whole. Saves from before the marker are
+// version 1 -- every save the game ever wrote starts with "version 1" -- and they still load without
+// it, as they always have: for those, a file that stops between two blocks cannot be told apart from
+// one that is whole.
+static const int SAVE_VERSION = 2;
+static const std::string END_MARKER = "[end]";
+
 // A list on one line, comma separated, written only if there is anything to write -- an
 // absent key means the default, and a unit with no traits simply has no skills line.
 static void writeList(std::ofstream &out, const std::string &key,
@@ -74,7 +83,7 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
     if (!out)
         throw std::runtime_error("Could not open save file: " + path);
 
-    out << "version 1\n";
+    out << "version " << SAVE_VERSION << "\n";
     out << "essence " << state.essence << "\n";
     out << "lastSeen " << state.lastSeen << "\n";
     out << "highestFloor " << state.highestFloor << "\n";
@@ -227,6 +236,9 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
             writeDeath(out, f.record);
         }
     }
+
+    // After everything, so that it is there only if everything before it is.
+    out << "\n" << END_MARKER << "\n";
 
     // Closing flushes what is still buffered, and that is where a full disk usually shows: only the
     // state after close() says whether every byte reached the file.
@@ -589,11 +601,38 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
         section.clear();
     };
 
+    // 0 until the first line is read; that line has to be the version.
+    int version = 0;
+    bool ended = false;
+
     std::string line;
     while (std::getline(in, line))
     {
         if (line.empty())
             continue;
+
+        if (ended)
+            throw std::runtime_error("Save file goes on after its end marker: " + line);
+
+        if (version == 0)
+        {
+            const std::string key = "version ";
+            if (line.compare(0, key.size(), key) != 0)
+                throw std::runtime_error("Save file does not start with its version: " + line);
+            version = std::stoi(line.substr(key.size()));
+            if (version < 1 || version > SAVE_VERSION)
+                throw std::runtime_error("Save file has an unknown version: " + std::to_string(version));
+            continue;
+        }
+
+        if (line == END_MARKER)
+        {
+            if (version < 2)
+                throw std::runtime_error("Save file is version 1 and has an end marker");
+            closeSection();
+            ended = true;
+            continue;
+        }
 
         if (line == "[unit]")
         {
@@ -836,6 +875,13 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
         }
 
     }
+
+    // Before the last block is closed: a save cut inside it may not hold together either, and the cut
+    // is what is wrong with it.
+    if (version == 0)
+        throw std::runtime_error("Save file is empty");
+    if (version >= 2 && !ended)
+        throw std::runtime_error("Save file ends before its end marker");
 
     closeSection();
 
