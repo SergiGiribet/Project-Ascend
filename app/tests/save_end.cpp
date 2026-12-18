@@ -17,7 +17,8 @@
 // The rule: the save is version 2 and its last line is "[end]". A version 2 save without it refuses to
 // load, and so does a file with no version line at all -- an empty one included, since every save the
 // game ever wrote starts with one. A save from before the marker (version 1) carries none and still
-// loads as it always has. A file that does not exist is still a first run.
+// loads as it always has. A file that does not exist is still a first run; one that exists and cannot
+// be read refuses to load.
 //
 // Scenarios:
 //   1. complete  -- a save written now loads, says version 2 first and "[end]" last, and loaded and
@@ -37,6 +38,16 @@
 //   6. bom       -- a save that starts with a UTF-8 byte order mark, as a Windows editor may write it,
 //                   loads like the same save without one, version 1 or version 2: version 1 saves with
 //                   one always did (QA, PR #21).
+//   7. unreadable -- only a save that does not exist is a first run. One that exists and cannot be
+//                   opened -- no read permission, a folder by that name, a folder that cannot be looked
+//                   into -- refuses to load, and the file is left as it was: the game saves every round,
+//                   so taking it for a first run lost the real game at the first menu (QA, PR #21). The
+//                   permission cases are skipped where taking the permission away does not stop a read
+//                   (root, or Windows).
+//   8. crlf      -- a save with CRLF line endings, as one written on Windows and copied to Linux, loads
+//                   like the same save with LF, version 1 or version 2; before, on Linux, it was refused
+//                   ("unknown version: 1\r"), and before #21 it loaded empty. Only the "\r" at the end
+//                   of a line goes: a marker with spaces, a strange version or a cut still refuse.
 #include "SaveGame.h"
 
 #include <filesystem>
@@ -45,6 +56,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <vector>
 
 static int failures = 0;
@@ -416,12 +428,16 @@ static void strict(const std::string &save)
               "strict: \"version " + version + "\" gives \"" + outcomeOf(text) + "\"");
     }
 
-    for (const std::string marker : {"[end] ", " [end]", "[end]\t", "[end]\r", "\t[end] "})
+    for (const std::string marker : {"[end] ", " [end]", "[end]\t", "\t[end] "})
     {
         const std::string text = replaceFirst(save, "\n[end]\n", "\n" + marker + "\n");
         check(outcomeOf(text) == "runtime_error: Save file has a malformed end marker: \"" + marker + "\"",
               "strict: the marker \"" + marker + "\" gives \"" + outcomeOf(text) + "\"");
     }
+
+    // A CRLF line ending is not a blank around the marker: "[end]\r" is "[end]" (8. crlf).
+    const std::string crMarker = replaceFirst(save, "\n[end]\n", "\n[end]\r\n");
+    check(outcomeOf(crMarker) == "loaded", "strict: the marker \"[end]\\r\" gives \"" + outcomeOf(crMarker) + "\"");
 
     const std::string noVersion = replaceFirst(save, "version 2\n", "");
     check(outcomeOf(noVersion) == "runtime_error: Save file does not start with its version: essence 17",
@@ -459,6 +475,174 @@ static void bom(const std::string &save)
           "bom: a version 2 save with a byte order mark and no marker does not say the marker is missing");
 }
 
+// Takes every permission off a path and gives back the ones it had when it goes out of scope, so that a
+// failed check does not leave behind a file the next run cannot clear.
+class NoPermissions
+{
+public:
+    explicit NoPermissions(const std::string &path)
+        : path_(path), before_(std::filesystem::status(path).permissions())
+    {
+        std::filesystem::permissions(path_, std::filesystem::perms::none);
+    }
+    ~NoPermissions()
+    {
+        std::error_code ec;
+        std::filesystem::permissions(path_, before_, ec);
+    }
+    NoPermissions(const NoPermissions &) = delete;
+    NoPermissions &operator=(const NoPermissions &) = delete;
+
+private:
+    std::string path_;
+    std::filesystem::perms before_;
+};
+
+// Whether taking the permissions away really stops a read here: not for root, nor on Windows.
+static bool stopsReading(const std::string &file)
+{
+    std::ifstream in(file, std::ios::binary);
+    return !in;
+}
+
+// What loading a path gives, without writing anything there first.
+static std::string outcomeAt(const std::string &path)
+{
+    Loaded l;
+    try
+    {
+        l.outcome = loadGame(path, l.state, l.roster, l.barracks, l.camp) ? "loaded" : "no save";
+    }
+    catch (const std::runtime_error &e)
+    {
+        l.outcome = std::string("runtime_error: ") + e.what();
+    }
+    catch (const std::exception &e)
+    {
+        l.outcome = std::string("exception: ") + e.what();
+    }
+    return l.outcome;
+}
+
+static void unreadable(const std::string &save)
+{
+    // No file: a first run, as always -- and a path with a missing folder in it is no file either.
+    check(outcomeAt(DIR + "never_written.txt") == "no save",
+          "unreadable: a save that does not exist gives \"" + outcomeAt(DIR + "never_written.txt") + "\"");
+    check(outcomeAt(DIR + "no_such_folder/save.txt") == "no save",
+          "unreadable: a save in a folder that does not exist gives \""
+              + outcomeAt(DIR + "no_such_folder/save.txt") + "\"");
+
+    // A folder with the save's name.
+    const std::string folder = DIR + "folder_save.txt";
+    std::filesystem::create_directories(folder);
+    check(outcomeAt(folder) == "runtime_error: Save file is not a regular file: " + folder,
+          "unreadable: a folder named like the save gives \"" + outcomeAt(folder) + "\"");
+
+    // A save with no read permission: refused, and left as it was.
+    const std::string locked = DIR + "locked_save.txt";
+    writeAll(locked, save);
+    const auto lockedPerms = std::filesystem::status(locked).permissions();
+    {
+        NoPermissions guard(locked);
+        if (!stopsReading(locked))
+            std::cout << "  (skipped: a file without permissions can still be read here)" << std::endl;
+        else
+            check(outcomeAt(locked) == "runtime_error: Save file cannot be opened: " + locked,
+                  "unreadable: a save without read permission gives \"" + outcomeAt(locked) + "\"");
+    }
+    check(std::filesystem::status(locked).permissions() == lockedPerms,
+          "unreadable: the permissions of the locked save did not come back");
+    check(readAll(locked) == save, "unreadable: the locked save changed");
+
+    // A save in a folder that cannot be looked into: whether it is there cannot be told, and that is
+    // not "it is not there".
+    const std::string shut = DIR + "shut_folder";
+    std::filesystem::create_directories(shut);
+    const std::string inside = shut + "/save.txt";
+    writeAll(inside, save);
+    {
+        NoPermissions guard(shut);
+        if (!stopsReading(inside))
+            std::cout << "  (skipped: a folder without permissions can still be looked into here)" << std::endl;
+        else
+        {
+            const std::string got = outcomeAt(inside);
+            const std::string expected = "runtime_error: Save file cannot be checked: " + inside;
+            check(got.compare(0, expected.size(), expected) == 0,
+                  "unreadable: a save in a folder that cannot be looked into gives \"" + got + "\"");
+        }
+    }
+    check(readAll(inside) == save, "unreadable: the save in the shut folder changed");
+}
+
+static std::string toCrlf(const std::string &text)
+{
+    std::string out;
+    for (char c : text)
+    {
+        if (c == '\n')
+            out += '\r';
+        out += c;
+    }
+    return out;
+}
+
+// The bytes a loaded save is written back as: two loads that give the same bytes gave the same game.
+static std::string savedAgain(const Loaded &l, const std::string &name)
+{
+    saveGame(DIR + name, l.state, l.roster, l.barracks, l.camp);
+    return readAll(DIR + name);
+}
+
+static void crlf(const std::string &save)
+{
+    Loaded lf, cr;
+    loadText(REAL_OLD, lf);
+    loadText(toCrlf(REAL_OLD), cr);
+    check(cr.outcome == "loaded", "crlf: the real version 1 save with CRLF does not load: " + cr.outcome);
+    if (lf.outcome == "loaded" && cr.outcome == "loaded")
+    {
+        check(cr.roster.size() == 5 && cr.state.essence == 6 && cr.barracks.count() == 1
+                  && cr.barracks.at(0).getMembersIds().size() == 5 && cr.state.floorObjectives.count(1) == 1,
+              "crlf: the real version 1 save with CRLF loads, but not as it was written");
+        check(savedAgain(cr, "crlf_old.txt") == savedAgain(lf, "lf_old.txt"),
+              "crlf: the real version 1 save with CRLF does not load as the same save with LF");
+    }
+
+    Loaded now;
+    loadText(toCrlf(save), now);
+    check(now.outcome == "loaded", "crlf: a version 2 save with CRLF does not load: " + now.outcome);
+    if (now.outcome == "loaded")
+        check(savedAgain(now, "crlf_now.txt") == save,
+              "crlf: a version 2 save with CRLF, saved again, is not the save with LF");
+
+    Loaded both;
+    loadText(BOM + toCrlf(save), both);
+    check(both.outcome == "loaded", "crlf: a version 2 save with a byte order mark and CRLF does not load: " + both.outcome);
+
+    // Only the "\r" goes: whatever was refused with LF is refused with CRLF, for the same reason.
+    const std::string noEnd = toCrlf(save.substr(0, save.size() - END_LINE.size() + 1));
+    check(outcomeOf(noEnd) == "runtime_error: Save file ends before its end marker",
+          "crlf: a version 2 save with CRLF and no marker gives \"" + outcomeOf(noEnd) + "\"");
+    for (const std::string marker : {"[end] ", " [end]", "[end]\t", "[end]\r"})
+    {
+        const std::string text = toCrlf(replaceFirst(save, "\n[end]\n", "\n" + marker + "\n"));
+        check(outcomeOf(text) == "runtime_error: Save file has a malformed end marker: \"" + marker + "\"",
+              "crlf: the marker \"" + marker + "\" with CRLF gives \"" + outcomeOf(text) + "\"");
+    }
+    for (const std::string version : {"3", "2abc", "2 "})
+    {
+        const std::string text = toCrlf(replaceFirst(save, "version 2\n", "version " + version + "\n"));
+        check(outcomeOf(text) == "runtime_error: Save file has an unknown version: " + version,
+              "crlf: \"version " + version + "\" with CRLF gives \"" + outcomeOf(text) + "\"");
+    }
+    const std::string after = toCrlf(save + "\n[unit]\nid 9\n");
+    check(outcomeOf(after) == "runtime_error: Save file goes on after its end marker: [unit]",
+          "crlf: a block after the marker with CRLF gives \"" + outcomeOf(after) + "\"");
+    check(outcomeOf(toCrlf(save + "\n\n")) == "loaded", "crlf: blank lines after the marker with CRLF do not load");
+}
+
 int main()
 {
     std::filesystem::create_directories(DIR);
@@ -478,6 +662,10 @@ int main()
         strict(save);
         std::cout << "6. bom" << std::endl;
         bom(save);
+        std::cout << "7. unreadable" << std::endl;
+        unreadable(save);
+        std::cout << "8. crlf" << std::endl;
+        crlf(save);
     }
     catch (const std::exception &e)
     {
