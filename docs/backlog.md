@@ -29,20 +29,18 @@ the commit; when one grows into design, it moves to the [roadmap](roadmap.md).
   or with anything after it, refuses to load, and so does a file with no version line, an empty one
   included. Version 1 saves still load without it -- for those a cut cannot be told. A UTF-8 byte
   order mark before the version line is skipped (QA, #21). Checked by `app/tests/save_end.cpp`.
-- **On Linux, a save with CRLF line endings loads empty, without a word** (seen by QA on #21,
-  2026-12-18; already so before it). `std::getline` leaves the `\r` on every line, so no block header
-  matches (`[unit]\r` is not `[unit]`) and every field goes unread: before #21 a version 1 save
-  loaded as a game with no units and no parties, and the next save wrote that over it. Since #21 the
-  version line is read whole, so `version 1\r` and `version 2\r` are refused ("unknown version") --
-  no longer lost, but not loaded either. On Windows the game reads in text mode and `\r\n` arrives as
-  `\n`, so this only bites a save copied from Windows to Linux as it is. Stripping a trailing `\r`
-  from each line in `loadGame` would mend it for every version.
-- **`loadGame` takes a save it cannot open for a first run** (seen 2026-12-18, reading the code for
-  the end marker). `std::ifstream` failing is read as "the file does not exist", but it also fails on
-  a file that exists and cannot be read: no permission, a directory, a lock held by another program
-  (a sync tool or an antivirus, on Windows). The game then starts a new one, and the save at the end of
-  the first round is renamed over the old one, which is lost. Only a file that does not exist should
-  be a first run; one that exists and cannot be opened should refuse, like a damaged one.
+- ~~**On Linux, a save with CRLF line endings loads empty, without a word**~~ -- fixed in `b64d8d6`:
+  `loadGame` takes the `\r` off the end of every line before anything else, so a save written on
+  Windows and copied to Linux loads as it does on Windows, version 1 or 2. Only that character goes:
+  blanks around `[end]` and strange versions are still refused (seen by QA on #21; before #21 such a
+  save loaded empty, after it it was refused with "unknown version: 1\r"). Checked by
+  `app/tests/save_end.cpp` (8. crlf).
+- ~~**`loadGame` takes a save it cannot open for a first run**~~ -- fixed in `b64d8d6`: only a save
+  that does not exist is a first run (`std::filesystem::status` says `not_found`). One that exists and
+  is not a regular file, cannot be opened (no permission, a lock held by another program), or cannot
+  be read to its end throws, and so does any other error finding out whether it exists; the game
+  stops with "Fatal error" before anything is saved, so the old save is left as it was (seen by QA on
+  #21 with `chmod 000`). Checked by `app/tests/save_end.cpp` (7. unreadable).
 - ~~At stdin EOF `readChoice()` returns 0 forever~~ -- fixed: it throws on `std::cin.eof()`.
 
 
