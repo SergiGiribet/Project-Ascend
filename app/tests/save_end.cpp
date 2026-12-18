@@ -39,11 +39,11 @@
 //                   loads like the same save without one, version 1 or version 2: version 1 saves with
 //                   one always did (QA, PR #21).
 //   7. unreadable -- only a save that does not exist is a first run. One that exists and cannot be
-//                   opened -- no read permission, a folder by that name, a folder that cannot be looked
-//                   into -- refuses to load, and the file is left as it was: the game saves every round,
-//                   so taking it for a first run lost the real game at the first menu (QA, PR #21). The
-//                   permission cases are skipped where taking the permission away does not stop a read
-//                   (root, or Windows).
+//                   read -- no read permission, a folder by that name, a folder that cannot be looked
+//                   into, a read that fails (/proc/self/mem, on Linux) -- refuses to load, and the file
+//                   is left as it was: the game saves every round, so taking it for a first run lost the
+//                   real game at the first menu (QA, PR #21). The permission cases are skipped where
+//                   taking the permission away does not stop a read (root, or Windows).
 //   8. crlf      -- a save with CRLF line endings, as one written on Windows and copied to Linux, loads
 //                   like the same save with LF, version 1 or version 2; before, on Linux, it was refused
 //                   ("unknown version: 1\r"), and before #21 it loaded empty. Only the "\r" at the end
@@ -574,6 +574,16 @@ static void unreadable(const std::string &save)
         }
     }
     check(readAll(inside) == save, "unreadable: the save in the shut folder changed");
+
+    // A file that opens and whose read fails: on Linux, /proc/self/mem is a regular file and reading
+    // it from the start is an I/O error. That is not an empty save, nor one that ends early.
+    const std::string failing = "/proc/self/mem";
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(failing, ec))
+        std::cout << "  (skipped: no " << failing << " here to fail a read)" << std::endl;
+    else
+        check(outcomeAt(failing) == "runtime_error: Save file could not be read to its end: " + failing,
+              "unreadable: a read that fails gives \"" + outcomeAt(failing) + "\"");
 }
 
 static std::string toCrlf(const std::string &text)
