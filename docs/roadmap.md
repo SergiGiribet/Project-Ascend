@@ -790,8 +790,11 @@ is handled; rest starts when the party is back, not when the player opens the ga
   keeps the first line and loses the last. The first line has to be the version (every save ever
   written starts with `version 1`), so an empty file refuses too; a version 2 save refuses without
   the marker or with anything but blank lines after it; a version 1 save loads without it and refuses
-  with it. `app/tests/save_end.cpp` checks it, cutting a save at every byte before the marker is whole;
-  equivalence identical against `568e750`.
+  with it. The version line is read whole (`version 1` or `version 2`, nothing else); an `[end]` with
+  blanks around it is refused as malformed; a UTF-8 byte order mark at the start is skipped, as a
+  version 1 save with one always loaded (QA, #21). `app/tests/save_end.cpp` checks it, cutting a
+  save at every byte before the marker is whole; equivalence identical against `568e750`, and against
+  `2a63743` after merging #20.
 - **The tower submenu calls `catchUp`** *(built 2026-12-18)*. It used to run only at the main menu, so
   a party that came back while the player was in the tower submenu was still "already in the tower"
   until they went back to the main menu. Now every round of the tower submenu starts as every round
