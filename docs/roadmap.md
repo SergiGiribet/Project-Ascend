@@ -743,7 +743,8 @@ the fallen until then.
   roster, the survivors as they came down, the record -- and only then tells it. One camp tick and
   one rest per sortie back, never per step.
 - The save writes `essence` in `[sortie]`, then a `[climber]` per member alive and a `[fallen]` per
-  member dead. The version is not raised: no reader checks it. An older save loads as it was if
+  member dead. The version is not raised: no reader checks it (it was raised to 2 with the end
+  marker, 2026-12-18, below). An older save loads as it was if
   none of its sorties had entered its floor; one that had is refused (decided 2026-12-17), as the
   game never wrote one -- `catchUp` always played a copy, off the list.
 - With one sortie out, a sortie plays exactly as before (equivalence against `a5849c4`).
@@ -783,7 +784,14 @@ is handled; rest starts when the party is back, not when the player opens the ga
 **Also in 6c-3** *(decided by Girquell, 2026-12-18)*:
 - **An end marker in the save**, so that `loadGame` refuses a save that stops between two blocks, or
   an empty one, instead of loading it as a game cut short (backlog, "Open defects and gaps"). It
-  changes the format: saves from before it carry no marker and must still load.
+  changes the format: saves from before it carry no marker and must still load. *Built 2026-12-18:*
+  the version is raised to 2 -- the first time a reader checks it -- and a version 2 save ends with an
+  `[end]` line. The version is what tells a save cut short from one written before the marker: a cut
+  keeps the first line and loses the last. The first line has to be the version (every save ever
+  written starts with `version 1`), so an empty file refuses too; a version 2 save refuses without
+  the marker or with anything but blank lines after it; a version 1 save loads without it and refuses
+  with it. `app/tests/save_end.cpp` checks it, cutting a save at every byte before the marker is whole;
+  equivalence identical against `568e750`.
 - **The tower submenu calls `catchUp`.** Today it only runs at the main menu, so a party that comes
   back while the player is in the tower submenu is still "already in the tower" until they go back
   to the main menu.
