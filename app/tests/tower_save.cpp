@@ -135,6 +135,15 @@ static void writeStart()
 //
 // The keys may come in several parts: when one runs out and another follows, `between` is called and
 // the next part is handed out, so a scenario can change the world under main() while it waits for a key.
+// Ends the test at once, from inside a streambuf. An exception must never leave one: the stream would
+// swallow it into badbit, readChoice would read 0, and main() could loop for ever on "Invalid choice"
+// without asking either streambuf for anything that stops it.
+[[noreturn]] static void stopFromStream(const std::string &what)
+{
+    std::cerr << "FAIL: " << what << std::endl;
+    std::exit(1);
+}
+
 class Keyboard : public std::streambuf
 {
 public:
@@ -149,19 +158,42 @@ public:
 protected:
     int_type underflow() override
     {
+        try
+        {
+            return nextKey();
+        }
+        catch (const std::exception &e)
+        {
+            stopFromStream(std::string("the keyboard threw: ") + e.what());
+        }
+        catch (...)
+        {
+            stopFromStream("the keyboard threw");
+        }
+    }
+
+private:
+    int_type nextKey()
+    {
         if (next_ < parts_.size())
         {
             if (between_)
-                between_();
+            {
+                try
+                {
+                    between_();
+                }
+                catch (const std::exception &e)
+                {
+                    stopFromStream(std::string("changing the world between the keys threw: ") + e.what());
+                }
+            }
             std::string &part = parts_[next_++];
             setg(&part[0], &part[0], &part[0] + part.size());
             return traits_type::to_int_type(part[0]);
         }
         if (closed_)
-        {
-            std::cerr << "FAIL: main() asked for a key again after the input was over." << std::endl;
-            std::exit(1);
-        }
+            stopFromStream("main() asked for a key again after the input was over.");
         closed_ = true;
         std::ifstream from("save.txt", std::ios::binary);
         std::ofstream to("closed.txt", std::ios::binary | std::ios::trunc);
@@ -169,7 +201,6 @@ protected:
         return traits_type::eof();
     }
 
-private:
     std::vector<std::string> parts_;
     std::function<void()> between_;
     size_t next_ = 1;
@@ -188,18 +219,31 @@ public:
 protected:
     int_type overflow(int_type c) override
     {
+        try
+        {
+            return keep(c);
+        }
+        catch (const std::exception &e)
+        {
+            stopFromStream(std::string("the screen threw: ") + e.what());
+        }
+        catch (...)
+        {
+            stopFromStream("the screen threw");
+        }
+    }
+
+private:
+    int_type keep(int_type c)
+    {
         if (traits_type::eq_int_type(c, traits_type::eof()))
             return traits_type::not_eof(c);
         text_.push_back(traits_type::to_char_type(c));
         if (keyboard_.closed() && ++afterClosed_ > 10000)
-        {
-            std::cerr << "FAIL: main() keeps printing after the input was over." << std::endl;
-            std::exit(1);
-        }
+            stopFromStream("main() keeps printing after the input was over.");
         return c;
     }
 
-private:
     const Keyboard &keyboard_;
     std::string text_;
     int afterClosed_ = 0;
