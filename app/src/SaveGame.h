@@ -11,9 +11,13 @@
 void saveGame(const std::string &path, const GameState &state, const Roster &roster,
               const Barracks &barracks, const TrainingCamp &camp);
 // Pre: None.
-// Post: Writes the whole game to path, overwriting whatever was there. One slot, always: the
+// Post: Writes the whole game to path, replacing whatever was there. One slot, always: the
 //       save exists so the player can close the game, not so they can undo a death.
-//       Throws std::runtime_error if the file cannot be opened.
+//       It is written whole to path + ".tmp", in the same folder, and only once every byte is
+//       there is that file renamed over path. Until then path is not touched, so a save cut
+//       short -- the process killed, the disk full -- leaves the previous save as it was, and a
+//       .tmp left behind is written over by the next save. Throws std::runtime_error, with path
+//       left as it was, if the .tmp cannot be opened or written, or cannot replace path.
 
 bool loadGame(const std::string &path, GameState &state, Roster &roster,
               Barracks &barracks, TrainingCamp &camp);
