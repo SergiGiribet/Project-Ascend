@@ -546,6 +546,10 @@ int main()
                         break;
                     }
                     }
+                    // A party sent or a scout lost must not wait for the player to leave the
+                    // submenu: closing the window here would send the party home and bring the
+                    // scout back to life.
+                    saveGame("save.txt", state, roster, postings.barracks(), postings.camp());
 
                 } while (choice != 3);
                 break;
