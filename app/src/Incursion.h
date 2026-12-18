@@ -89,7 +89,11 @@ StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster,
 void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster, GameState &state);
 // Pre: `team` must be the party named by sortie.partyIndex, and the last advanceSortie on this
 //      sortie must have returned Cleared (cleared == true) or Lost (cleared == false). Call it
-//      once per sortie: everything it applies, it applies again if called twice.
+//      once per sortie: everything it applies, it applies again if called twice. The sortie must
+//      carry exactly its party: every member of `team` once, among sortie.climbers and
+//      sortie.fallen together, and nobody else. Otherwise it throws std::runtime_error, naming the
+//      unit and the sortie, before anything lands -- home is left exactly as it was. That also
+//      refuses a sortie that never entered, which carries nobody.
 // Post: The party is back, and everything that happened up there reaches home, all of it and only
 //       now: sortie.essence is added to state.essence; each of sortie.fallen, in the order they fell,
 //       is inscribed in the Necropolis and taken off the roster; each of sortie.climbers replaces its
@@ -99,7 +103,8 @@ void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster
 //       nothing away; sortie.chronicle; "<Name>'s name is cut into the Necropolis." for each of
 //       sortie.fallen, in the order they fell; the result, with the record and the essence; and
 //       those who came back, if anyone did. Nothing is printed, saved or read in between.
-//       By the Pre the sortie carries its party: advanceSortie copies it as they enter.
+//       By the Pre the sortie carries its party: advanceSortie copies it as they enter, and the
+//       check above holds it to that.
 //       The sortie is left as it was; dropping it, and the chronicle with it, is the caller's job.
 
 bool resolveSortie(const Sortie &sortie, Team &team, Roster &roster, GameState &state,

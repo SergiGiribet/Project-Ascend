@@ -23,6 +23,9 @@
 //      party's grave says "(sortie N)".
 //   4. An empty Necropolis says "The Necropolis is empty. No name has been written here... yet.",
 //      which stays true while somebody has fallen up there and the party is not back.
+//   6. A sortie that does not carry exactly its party -- never entered, a member missing or carried
+//      twice, alive and fallen at once, or somebody who is not in the party -- is refused with
+//      std::runtime_error before anything lands: nothing printed, home untouched.
 //   5. Floor taken and nobody back: the essence and the record still arrive (as before; the open
 //      design question is the debate's question 4). taken_by_nobody.cpp checks the figures; here the
 //      text of that return is held to the same order.
@@ -374,6 +377,68 @@ static void oneReturn(ObjectiveType type, int difficulty, unsigned seed, bool re
     }
 }
 
+// 6. A return whose sortie does not carry exactly its party throws, and leaves home as it was. Each case
+//    breaks one sortie, played for real, that has somebody alive and somebody fallen.
+static void refused(const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries, int &cases)
+{
+    for (unsigned seed = 0; seed < 50; ++seed)
+    {
+        World w(ObjectiveType::Hold, 260, seed, true);
+        StepResult result = StepResult::Ongoing;
+        for (int calls = 0; result == StepResult::Ongoing && calls < 100; ++calls)
+            result = advanceSortie(w.state.sorties.at(0), w.team(), w.roster, w.state, encounters, injuries);
+        const Sortie played = w.state.sorties.at(0);
+        if (played.climbers.size() < 2 || played.fallen.empty())
+            continue;
+        w.state.sorties.clear();
+
+        std::vector<std::pair<std::string, Sortie>> broken;
+        Sortie s = played;
+        s.climbers.clear();
+        s.fallen.clear();
+        broken.push_back({"a sortie that never entered", s});
+        s = played;
+        s.climbers.pop_back();
+        broken.push_back({"a member missing", s});
+        s = played;
+        s.climbers.push_back(s.climbers.front());
+        broken.push_back({"a member carried twice", s});
+        s = played;
+        s.fallen.push_back(Fallen{s.climbers.front().getId(), s.fallen.front().record});
+        broken.push_back({"a member alive and fallen at once", s});
+        s = played;
+        s.climbers.push_back(w.roster.findUnitById(1)); // Home, in the Bench
+        broken.push_back({"a climber who is not in the party", s});
+        s = played;
+        s.fallen.push_back(Fallen{1, s.fallen.front().record});
+        broken.push_back({"a fallen who is not in the party", s});
+
+        for (const std::pair<std::string, Sortie> &one : broken)
+        {
+            const std::string &what = one.first;
+            const Sortie &sortie = one.second; // a lambda cannot capture a structured binding in C++17
+            const std::string before = homeState(w);
+            std::string error;
+            const std::string said = captured([&] {
+                try
+                {
+                    returnSortie(sortie, result == StepResult::Cleared, w.team(), w.roster, w.state);
+                }
+                catch (const std::runtime_error &e)
+                {
+                    error = e.what();
+                }
+            });
+            const std::string when = "refused, seed " + std::to_string(seed) + ", " + what;
+            check(!error.empty(), when, "the return did not throw std::runtime_error");
+            check(said.empty(), when, "the refused return printed something");
+            check(homeState(w) == before, when, "the refused return changed home");
+            ++cases;
+        }
+        return; // one played sortie is enough: each case is the same rule broken a different way
+    }
+}
+
 // 3. A scout's grave stores 0 and prints no number; a party's says which sortie.
 static void scouts(int &lost, int &back)
 {
@@ -428,6 +493,8 @@ int main()
 
     int lost = 0, back = 0;
     scouts(lost, back);
+    int refusals = 0;
+    refused(encounters, injuries, refusals);
 
     std::ofstream("return_text_screens.txt") << dumpReturn << "\n== the Necropolis, a scout lost after it\n"
                                              << dumpNecropolis << "\n== the Necropolis, empty\n"
@@ -440,6 +507,7 @@ int main()
     std::cout << "  " << c.fallenWhileEmpty << " steps with somebody fallen up there and nobody in the Necropolis"
               << std::endl;
     std::cout << "  scouts: " << lost << " lost, " << back << " back" << std::endl;
+    std::cout << "  " << refusals << " returns that do not carry their party" << std::endl;
     check(c.none > 0, "", "no return with nobody fallen: the case is not reached");
     check(c.one > 0, "", "no return with one fallen: the case is not reached");
     check(c.several > 0, "", "no return with two or more fallen: the order of the lines is not tested");
@@ -450,6 +518,7 @@ int main()
     check(c.remembered > 0, "", "no return with a grave from before: the case is not reached");
     check(c.fallenWhileEmpty > 0, "", "nobody fell up there with the Necropolis empty: the case is not reached");
     check(lost > 0, "", "no scout was lost: the case is not reached");
+    check(refusals == 6, "", "the six ways of not carrying the party were not all tried");
     check(back > 0, "", "no scout came back: the case is not reached");
     check(!dumpReturn.empty() && !dumpNecropolis.empty(), "", "no screens to write: the case is not reached");
 

@@ -954,8 +954,45 @@ StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster,
 // even if it takes the last of them) is still taken -- what happened afterwards is a separate
 // thing. Dying before the floor is done is not that: a Retrieve wiped after the find is lost, not
 // taken.
+// The rule loadGame holds a save to (checkCarriedParty), held here to the sortie about to land: every
+// member of the party is in it exactly once, as a climber or as a fallen, and nobody else is. Checked
+// before anything lands, so a sortie that breaks it leaves home exactly as it was. The same error type
+// as the loader's and disbandParty's: a contract broken by what the caller handed in.
+static void checkCarriesItsParty(const Sortie &sortie, const Team &team)
+{
+    const std::string where = " in sortie " + std::to_string(sortie.number);
+    const std::vector<int> &members = team.getMembersIds();
+    auto times = [&sortie](int id) {
+        return std::count_if(sortie.climbers.begin(), sortie.climbers.end(),
+                             [id](const Unit &u) { return u.getId() == id; })
+               + std::count_if(sortie.fallen.begin(), sortie.fallen.end(),
+                               [id](const Fallen &f) { return f.unitId == id; });
+    };
+    auto isMember = [&members](int id) { return std::find(members.begin(), members.end(), id) != members.end(); };
+
+    for (const Unit &u : sortie.climbers)
+        if (!isMember(u.getId()))
+            throw std::runtime_error("Unit " + std::to_string(u.getId()) + " is not in " + team.getName()
+                                     + where);
+    for (const Fallen &f : sortie.fallen)
+        if (!isMember(f.unitId))
+            throw std::runtime_error("Unit " + std::to_string(f.unitId) + " is not in " + team.getName()
+                                     + where);
+    for (int id : members)
+    {
+        const auto n = times(id);
+        if (n == 0)
+            throw std::runtime_error("Unit " + std::to_string(id) + " of " + team.getName()
+                                     + " is neither alive nor fallen" + where);
+        if (n > 1)
+            throw std::runtime_error("Unit " + std::to_string(id) + " of " + team.getName()
+                                     + " is carried more than once" + where);
+    }
+}
+
 void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster, GameState &state)
 {
+    checkCarriesItsParty(sortie, team);
     state.essence += sortie.essence;
     for (const Fallen &f : sortie.fallen)
     {
