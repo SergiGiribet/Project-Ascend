@@ -190,6 +190,12 @@ int main()
         do
         {
             catchUp(postings, roster, state, encounters, injuries, rng);
+            // Saved before the first key (Girquell, 2026-12-18): a return plays out the same from its
+            // seed whenever it is played, but the camp tick after it draws on this session's rng, and
+            // closing the window here would let the player roll it again. Every time, not only when
+            // something came back: catchUp always moves lastSeen, and once it plays steps (6c-3) it
+            // will change a sortie without bringing it home. One more small write per round.
+            saveOrWarn("save.txt", state, roster, postings.barracks(), postings.camp(), saveWarning);
             printSorties(state, postings.barracks());
             Menu();
             printStatus(state);
