@@ -1,8 +1,9 @@
 // The tower submenu saves at the end of every round (decided by Girquell, 2026-12-17). NOT part of the
 // game build (tasks.json compiles main.cpp and src/*.cpp only). It plays the game's own main() with the
-// keyboard replaced, so it runs where it is started and writes save.txt and sessions/ there: it refuses
-// to start unless the working directory is under a folder called build. From the repo root, with build/
-// (ignored by git) as the scratch directory:
+// keyboard replaced, so it runs where it is started and writes save.txt, closed.txt and sessions/ there:
+// it refuses to start unless the working directory is under a folder called build and holds no
+// main.cpp (every app/ does, worktrees' included). From the repo root, with build/ (ignored by git) as
+// the scratch directory:
 //
 //   mkdir -p build/tower_save && cp -r app/resources build/tower_save/
 //   g++ -std=c++17 -Wall -Wextra -Wpedantic -I app/src app/tests/tower_save.cpp app/src/*.cpp -o build/tower_save/tower_save
@@ -14,14 +15,22 @@
 // the tower submenu reached the disk only once the player left it. Close the window there, after
 // sending a party or losing a scout, and the next run had the party at home and the scout alive.
 //
-// Each scenario writes a known save, plays main() on it with the keys below, and stops the input at the
-// tower submenu, the way closing the window does: readChoice throws at the end of the input and main()
-// ends with "Fatal error". The save on disk must already hold what happened:
+// Closing the window kills the process: no catch runs and no destructor either. So what counts is what
+// is on disk at the moment main() asks for a key it will never get. Each scenario writes a known save
+// and plays main() on it with the keys below as the whole keyboard (Keyboard). The first time main()
+// asks for one key more, the keyboard copies save.txt to closed.txt, and only then says the input is
+// over. closed.txt is what a window closed at that prompt leaves behind, and it must already hold what
+// happened. A save made on the way out of main() -- in a catch, in a destructor -- lands in save.txt
+// after the copy, and does not count:
 //   1. party -- 4 (the tower), 1 (send a party), 1 (Party 1), 1 (send them in): the sortie is in it.
 //   2. scout -- 4, 2 (send a scout), 3 (Corvin, 5 HP), 1 (yes): no scout under 10 HP comes back, the
 //               wound alone kills them, so Corvin is off the roster and in the Necropolis.
 // It also checks that the keys did what they were meant to and that the main menu was shown only once:
 // the save cannot have come from leaving the submenu.
+//
+// If main() went on asking after the input is over (readChoice no longer throwing at the end of the
+// input), the test would loop for ever: a second request past the end, or a screenful of output after
+// it, stops it with exit 1 instead.
 //
 // It includes main.cpp itself, with main renamed, because what it tests is main.cpp's wiring. That is
 // why it builds against the sources from before the change and fails there on the save, not on the build.
@@ -42,7 +51,9 @@
 #include "Utils.h"
 
 #include <ctime>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -98,20 +109,85 @@ static void writeStart()
     saveGame("save.txt", state, roster, barracks, camp);
 }
 
+// The keyboard: hands main() the keys and, the first time it asks for one more, copies save.txt to
+// closed.txt before saying the input is over. A second request past the end means main() did not stop
+// there, and would never stop: the test ends with exit 1.
+class Keyboard : public std::streambuf
+{
+public:
+    explicit Keyboard(const std::string &keys) : keys_(keys)
+    {
+        setg(&keys_[0], &keys_[0], &keys_[0] + keys_.size());
+    }
+
+    bool closed() const { return closed_; }
+
+protected:
+    int_type underflow() override
+    {
+        if (closed_)
+        {
+            std::cerr << "FAIL: main() asked for a key again after the input was over." << std::endl;
+            std::exit(1);
+        }
+        closed_ = true;
+        std::ifstream from("save.txt", std::ios::binary);
+        std::ofstream to("closed.txt", std::ios::binary | std::ios::trunc);
+        to << from.rdbuf();
+        return traits_type::eof();
+    }
+
+private:
+    std::string keys_;
+    bool closed_ = false;
+};
+
+// The screen: keeps what main() prints. Once the keyboard is closed main() has one line left to print,
+// the fatal error; a screenful more means it is looping without asking for keys.
+class Screen : public std::streambuf
+{
+public:
+    explicit Screen(const Keyboard &keyboard) : keyboard_(keyboard) {}
+
+    const std::string &text() const { return text_; }
+
+protected:
+    int_type overflow(int_type c) override
+    {
+        if (traits_type::eq_int_type(c, traits_type::eof()))
+            return traits_type::not_eof(c);
+        text_.push_back(traits_type::to_char_type(c));
+        if (keyboard_.closed() && ++afterClosed_ > 10000)
+        {
+            std::cerr << "FAIL: main() keeps printing after the input was over." << std::endl;
+            std::exit(1);
+        }
+        return c;
+    }
+
+private:
+    const Keyboard &keyboard_;
+    std::string text_;
+    int afterClosed_ = 0;
+};
+
 // Plays main() from the start save with `keys` as the whole of the keyboard, and returns what it printed.
+// closed.txt is first overwritten with an empty game, so a copy left by the previous scenario cannot
+// pass for this one.
 static std::string play(const std::string &keys)
 {
     writeStart();
-    std::istringstream input(keys);
-    std::ostringstream output;
-    std::streambuf *oldIn = std::cin.rdbuf(input.rdbuf());
-    std::streambuf *oldOut = std::cout.rdbuf(output.rdbuf());
+    saveGame("closed.txt", GameState{}, Roster{}, Barracks{}, TrainingCamp{});
+    Keyboard input(keys);
+    Screen output(input);
+    std::streambuf *oldIn = std::cin.rdbuf(&input);
+    std::streambuf *oldOut = std::cout.rdbuf(&output);
     std::cin.clear();
     gameMain();
     std::cin.rdbuf(oldIn);
     std::cin.clear();
     std::cout.rdbuf(oldOut);
-    return output.str();
+    return output.text();
 }
 
 struct Loaded
@@ -137,7 +213,7 @@ static void party()
     check(count(out, "Party 1 sets out. Sortie 1.") == 1, "party: Party 1 did not set out");
 
     Loaded saved;
-    loadGame("save.txt", saved.state, saved.roster, saved.barracks, saved.camp);
+    loadGame("closed.txt", saved.state, saved.roster, saved.barracks, saved.camp);
     check(saved.state.sorties.size() == 1, "party: the save holds " + std::to_string(saved.state.sorties.size())
                                                + " sorties, not the one sent");
     if (saved.state.sorties.size() == 1)
@@ -156,7 +232,7 @@ static void scout()
     check(count(out, "Corvin goes up to floor 1 and does not come back.") == 1, "scout: Corvin did not die");
 
     Loaded saved;
-    loadGame("save.txt", saved.state, saved.roster, saved.barracks, saved.camp);
+    loadGame("closed.txt", saved.state, saved.roster, saved.barracks, saved.camp);
     check(!saved.roster.contains(3), "scout: Corvin is still on the roster in the save");
     check(saved.roster.size() == 2, "scout: the save's roster holds " + std::to_string(saved.roster.size())
                                         + " units, not 2");
@@ -167,15 +243,15 @@ static void scout()
 int main()
 {
     // main() reads and writes save.txt where it runs. Under build/ that is a scratch copy; anywhere
-    // else it could be somebody's game.
+    // else it could be somebody's game. And a folder with main.cpp in it is an app/, wherever it is.
     const std::filesystem::path here = std::filesystem::current_path();
     bool underBuild = false;
     for (const std::filesystem::path &part : here)
         underBuild = underBuild || part == "build";
-    if (!underBuild)
+    if (!underBuild || std::filesystem::exists("main.cpp"))
     {
-        std::cout << "Refusing to run in " << here.string()
-                  << ": it writes save.txt where it runs. Run it from a folder under build/." << std::endl;
+        std::cout << "Refusing to run in " << here.string() << ": it writes save.txt where it runs."
+                  << " Run it from a folder under build/ that is not an app/." << std::endl;
         return 2;
     }
     if (!std::filesystem::exists("resources/encounters.txt"))
