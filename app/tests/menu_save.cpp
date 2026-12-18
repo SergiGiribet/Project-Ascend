@@ -6,9 +6,9 @@
 // main.cpp (every app/ does, worktrees' included). From the repo root, with build/ (ignored by git) as
 // the scratch directory:
 //
-//   mkdir -p build/tower_save && cp -r app/resources build/tower_save/
-//   g++ -std=c++17 -Wall -Wextra -Wpedantic -I app/src app/tests/tower_save.cpp app/src/*.cpp -o build/tower_save/tower_save
-//   (cd build/tower_save && ./tower_save)
+//   mkdir -p build/menu_save && cp -r app/resources build/menu_save/
+//   g++ -std=c++17 -Wall -Wextra -Wpedantic -I app/src app/tests/menu_save.cpp app/src/*.cpp -o build/menu_save/menu_save
+//   (cd build/menu_save && ./menu_save)
 //
 // Exit 0 and "PASS" is the pass.
 //
