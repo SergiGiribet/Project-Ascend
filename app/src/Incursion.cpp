@@ -258,7 +258,7 @@ static int floorRoll(const Party &party, ObjectiveType type, int traitMod, int d
     return teamPower(party) + teamFit(party, type) + traitMod + luck(rng);
 }
 
-static Objective objectiveFor(int floor, GameState &state, std::mt19937 &rng)
+Objective objectiveFor(int floor, GameState &state, std::mt19937 &rng)
 {
     auto it = state.floorObjectives.find(floor);
     if (it == state.floorObjectives.end())

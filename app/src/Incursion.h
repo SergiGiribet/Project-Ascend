@@ -26,6 +26,14 @@ std::vector<Encounter> loadEncounters(const std::string &path);
 // Post: Returns every entry in file order; throws std::runtime_error if the file is missing,
 //       empty, or a non-empty line contains no '|'.
 
+Objective objectiveFor(int floor, GameState &state, std::mt19937 &rng);
+// Pre: floor >= 1; rng must be seeded.
+// Post: Returns the objective of `floor`. If state.floorObjectives has none for it, rolls one from rng
+//       (makeObjective) and stores it there first; otherwise draws nothing. It is the one roll that
+//       runScoutMission and launchSortie make for a floor, so calling it first leaves theirs to find it
+//       cached, and the rng's sequence is the same. main.cpp calls it before a scout mission, to save
+//       the floor before the scout's read of the odds is shown.
+
 void runScoutMission(int scoutId, Postings &postings, Roster &roster, GameState &state, std::mt19937 &rng);
 // Pre: rng must be seeded.
 // Post: Sends the unit with scoutId up ALONE to look at floor (state.highestFloor + 1), after

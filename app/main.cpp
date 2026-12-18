@@ -551,6 +551,16 @@ int main()
                             std::cout << "They are already in the tower." << std::endl;
                             break;
                         }
+                        // The scout's read of the odds depends on the next floor's objective, so the
+                        // floor is rolled and saved before it is shown (Girquell, 2026-12-18): closing
+                        // the window at "Send them up?" must not roll it again. The same roll
+                        // runScoutMission would make, at the same point of the rng; it finds it cached.
+                        // An id that is not on the roster is refused there, and rolls nothing here.
+                        if (roster.contains(scoutId))
+                        {
+                            objectiveFor(state.highestFloor + 1, state, rng);
+                            saveOrWarn("save.txt", state, roster, postings.barracks(), postings.camp(), saveWarning);
+                        }
                         runScoutMission(scoutId, postings, roster, state, rng);
                         break;
                     }
