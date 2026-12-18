@@ -129,6 +129,17 @@ With nobody left alive, the last two lines are instead:
 No one came back to tell it. The tower remembers.
 ```
 
+**The camp after a return** (`catchUp`: each return is followed by one tick of the camp; only a
+tick that has something to tell is printed, under its heading, and a quiet one prints nothing):
+```
+<the end of the return>
+
+=== Meanwhile, at the training camp ===
+  <Name> reaches level <n> under <Trainer>'s drills.
+  <Name> takes a hard knock at the drills, but shakes it off.
+  <Name> is maimed in a training accident -- now <injury>.
+```
+
 **Long text screen** (intro and future narrative screens):
 ```
 === TITLE ===

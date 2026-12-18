@@ -130,7 +130,10 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 // Post: Brings the world up to the present. Any sortie whose time is up is taken out of
 //       state.sorties and played out -- printing everything that happened up there, in one go,
 //       because nobody was watching. Each one that comes back gets one tick of the camp and one rest
-//       of its own, right after it: once per sortie back, never per step and never per call.
+//       of its own, right after it: once per sortie back, never per step and never per call. If the
+//       tick has anything to tell, it is told right after that return, under its own heading: a
+//       blank line, "=== Meanwhile, at the training camp ===", and the camp's lines two spaces in.
+//       A tick with nothing to tell prints nothing, heading included.
 //       state.lastSeen is advanced to now.
 //       When several are due at once they are played out in the order they came back, not the
 //       order they left; back at the same moment, the lower number goes first. Each one leaves

@@ -4,6 +4,7 @@
 #include "Roster.h"
 #include "Injury.h"
 
+#include <string>
 #include <vector>
 #include <random>
 
@@ -66,11 +67,14 @@ public:
     // Post: Drops any trainer or trainee no longer present in the roster (a trainer dropped
     //       this way also releases its surviving trainees).
 
-    void tick(Roster &roster, const std::vector<Injury> &injuries, std::mt19937 &rng);
+    std::vector<std::string> tick(Roster &roster, const std::vector<Injury> &injuries, std::mt19937 &rng);
     // Post: Advances training by one incursion. Each trainee gains
     //       trainerLevel * 15 * (1 + (trainerRace - 1) * 0.15) XP (and may level up). Each
     //       trainee (2%) and trainer (0.3%) may suffer a training incident: 85% a normal wound,
-    //       15% a permanent injury (applyInjury). Never fatal. Prints what happens.
+    //       15% a permanent injury (applyInjury). Never fatal. Prints nothing: returns what
+    //       happened, one sentence per line in the order it happened, with no indent and no
+    //       newline -- empty when nothing worth telling did. The caller decides whether to tell it
+    //       and under what heading.
 
     // Display ------------------------------------------------------------------------------
     void print(const Roster &roster) const;

@@ -1193,7 +1193,15 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
                                         { return sortie.partyIndex == s.partyIndex;}),
                             state.sorties.end());
         resolveSortie(s, team, roster, state, encounters, injuries);
-        postings.tickCamp(roster, injuries, rng);
+        // The camp's news comes under its own heading, after this return; a quiet tick gets none.
+        const std::vector<std::string> camp = postings.tickCamp(roster, injuries, rng);
+        if (!camp.empty())
+        {
+            std::cout << std::endl;
+            std::cout << "=== Meanwhile, at the training camp ===" << std::endl;
+            for (const std::string &line : camp)
+                std::cout << "  " << line << std::endl;
+        }
 
         std::vector<int> notResting = climbed;
         for (int id : awayUnitIds(state, postings.barracks()))

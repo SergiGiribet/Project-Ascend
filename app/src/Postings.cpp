@@ -52,10 +52,10 @@ void Postings::buySlot()
     camp_.buySlot();
 }
 
-void Postings::tickCamp(Roster &roster, const std::vector<Injury> &injuries,
-                        std::mt19937 &rng)
+std::vector<std::string> Postings::tickCamp(Roster &roster, const std::vector<Injury> &injuries,
+                                            std::mt19937 &rng)
 {
-    camp_.tick(roster, injuries, rng);
+    return camp_.tick(roster, injuries, rng);
 }
 
 void Postings::purgeDead(const Roster &roster)

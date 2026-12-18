@@ -25,6 +25,10 @@
 //                       its number.
 //   5. old save      -- a save from before sorties had a number gives them the next ones in the order
 //                       of the list, the same ones every time it is loaded, and they survive a save.
+//   6. the camp      -- both back in one catchUp, each return followed by its own tick of the camp.
+//                       A tick that tells something ends that return's block, under a blank line and
+//                       "=== Meanwhile, at the training camp ==="; a quiet one (an empty camp, or
+//                       nobody levels up and nothing goes wrong) prints no heading at all.
 #include "Incursion.h"
 #include "SaveGame.h"
 #include "Utils.h"
@@ -317,6 +321,118 @@ static void checkNumbers(const std::string &path, const std::string &when)
     saveGame("resaved.txt", state, roster, barracks, camp);
 }
 
+static const std::string CAMP_HEADING = "=== Meanwhile, at the training camp ===";
+
+// Whether a line is the camp's: what TrainingCamp::tick tells, and nothing in a return says.
+static bool campLine(const std::string &line)
+{
+    return (line.find(" under ") != std::string::npos && line.find("'s drills.") != std::string::npos)
+           || line.find(" is maimed in a training accident -- now ") != std::string::npos
+           || line.find(" takes a hard knock at the drills, but shakes it off.") != std::string::npos;
+}
+
+// 6. Corvin trains Dalla. Dalla starts 1 XP short of level 2 (the first tick levels her up, the
+//    second rarely has anything to say) or at 0 (rarely anything), or the camp is empty.
+static void camp(const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries)
+{
+    const int SEEDS = 300;
+    int told = 0, quiet = 0, mixed = 0, wrong = 0, notTwo = 0;
+    for (unsigned seed = 0; seed < SEEDS; ++seed)
+    {
+        World world(50);
+        if (seed % 3 != 0)
+        {
+            const char *names[] = {"Corvin", "Dalla"};
+            for (int id : {3, 4})
+            {
+                Unit unit(id);
+                unit.setName(names[id - 3]);
+                unit.setStats(Stats(100, 100, 10, 10));
+                world.roster.addUnit(unit);
+            }
+            if (seed % 3 == 1)
+                world.roster.findUnitById(4).addExperience(99);
+            world.postings.addTrainer(3, world.roster);
+            world.postings.assignTrainee(3, 4, world.roster);
+        }
+        for (int number : {7, 8})
+        {
+            Sortie sortie;
+            sortie.number = number;
+            sortie.partyIndex = number - 7;
+            sortie.floor = 2;
+            sortie.departedAt = number == 7 ? 1000 : 2000;
+            sortie.seed = seed * 2 + static_cast<unsigned int>(number);
+            world.state.sorties.push_back(sortie);
+        }
+        std::mt19937 rng(seed);
+        const std::string out = listen("", [&] {
+            catchUp(world.postings, world.roster, world.state, encounters, injuries, rng);
+        });
+
+        std::vector<size_t> starts;
+        for (size_t at = out.find("\n=== Sortie "); at != std::string::npos; at = out.find("\n=== Sortie ", at + 1))
+            starts.push_back(at);
+        if (starts.size() != 2)
+        {
+            ++notTwo;
+            continue;
+        }
+        // Each tick comes after its own return: nothing before 7's, and Dalla's level, from the first
+        // tick, inside 7's block.
+        if (starts[0] != 0)
+            ++wrong;
+        if (seed % 3 == 1
+            && out.substr(0, starts[1]).find("  Dalla reaches level 2 under Corvin's drills.\n") == std::string::npos)
+            ++wrong;
+        starts.push_back(out.size());
+        bool saidSomething[2] = {false, false};
+        for (int b = 0; b < 2; ++b)
+        {
+            const std::string block = out.substr(starts[b], starts[b + 1] - starts[b]);
+            std::string lines, line;
+            std::istringstream in(block);
+            while (std::getline(in, line))
+                if (campLine(line))
+                    lines += line + "\n";
+            size_t headings = 0;
+            for (size_t at = block.find(CAMP_HEADING); at != std::string::npos; at = block.find(CAMP_HEADING, at + 1))
+                ++headings;
+            if (lines.empty())
+            {
+                ++quiet;
+                if (headings != 0)
+                    ++wrong;
+                continue;
+            }
+            ++told;
+            saidSomething[b] = true;
+            // The block ends with the heading, a blank line above it and not two, and the camp's lines.
+            const std::string tail = "\n\n" + CAMP_HEADING + "\n" + lines;
+            const bool ends = block.size() > tail.size()
+                              && block.compare(block.size() - tail.size(), tail.size(), tail) == 0
+                              && block[block.size() - tail.size() - 1] != '\n';
+            bool indented = true;
+            std::istringstream each(lines);
+            while (std::getline(each, line))
+                indented = indented && line.compare(0, 2, "  ") == 0 && line[2] != ' ';
+            if (headings != 1 || !ends || !indented)
+                ++wrong;
+        }
+        if (saidSomething[0] != saidSomething[1])
+            ++mixed;
+        if (out.find("\n\n\n") != std::string::npos)
+            ++wrong;
+    }
+    check(notTwo == 0, "both did not come back in one catchUp, in " + std::to_string(notTwo) + " seeds");
+    check(wrong == 0, "the camp's heading is wrong in " + std::to_string(wrong) + " places");
+    check(told > 0, "the camp never had anything to tell: the case is not reached");
+    check(quiet > 0, "the camp always had something to tell: the quiet case is not reached");
+    check(mixed > 0, "no catchUp had one tick that told something and one that did not");
+    std::cout << "  " << told << " ticks that told something, " << quiet << " quiet, " << mixed
+              << " catchUps with one of each, in " << SEEDS << " seeds" << std::endl;
+}
+
 static void oldSave()
 {
     std::ofstream("old.txt") << OLD_SAVE;
@@ -340,6 +456,8 @@ int main()
     order(encounters, injuries);
     std::cout << "5. old save" << std::endl;
     oldSave();
+    std::cout << "6. the camp" << std::endl;
+    camp(encounters, injuries);
 
     if (failures > 0)
     {
