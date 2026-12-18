@@ -773,11 +773,20 @@ the fallen until then.
   back to tell it. The tower remembers."; after each return, what the camp has to tell comes under
   `=== Meanwhile, at the training camp ===`, and a quiet camp prints nothing.
 
-Still to come before 6c-3, from the same debate: saving on every turn of the tower menu, and writing
-the save to a temporary file and renaming it. And what 6c-3 and 6c-4 have to keep: the steps are
+Built before 6c-3, from the same debate (2026-12-18): saving at the end of every round of every menu
+(#17), and writing the save to a temporary file and renaming it over the old one, with a save that
+fails told and the game going on (#18). And what 6c-3 and 6c-4 have to keep: the steps are
 played on `state.sorties`; a finished sortie never advances again; many calls to `catchUp` give what
 one does; the estimate and a scout's report are stored when the party leaves; the clock wound forward
 is handled; rest starts when the party is back, not when the player opens the game.
+
+**Also in 6c-3** *(decided by Girquell, 2026-12-18)*:
+- **An end marker in the save**, so that `loadGame` refuses a save that stops between two blocks, or
+  an empty one, instead of loading it as a game cut short (backlog, "Open defects and gaps"). It
+  changes the format: saves from before it carry no marker and must still load.
+- **The tower submenu calls `catchUp`.** Today it only runs at the main menu, so a party that comes
+  back while the player is in the tower submenu is still "already in the tower" until they go back
+  to the main menu.
 
 ### 2e — Personalities, and the closing measurement
 

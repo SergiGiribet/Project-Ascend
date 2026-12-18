@@ -24,6 +24,13 @@ the commit; when one grows into design, it moves to the [roadmap](roadmap.md).
 - Minor: in `GameState.h` the comment on `essence` is split in two by the one on `nextUnitId`.
 - Minor, style: `disbandParty` and `awayUnitIds` open their brace on the signature line, and
   `disbandParty` writes `for(` -- the rest of the file does neither.
+- **`loadGame` accepts a save that stops between two blocks, or an empty one** (seen 2026-12-18, #18).
+  It loads it as a game cut short, without a word: the units, graves or parties after the cut are
+  simply gone. It refuses a block that does not hold together, not a file that ends early. Since #18
+  the game no longer writes such a file (the save goes to a `.tmp` and is renamed over the old one),
+  so what is left comes from outside: a power cut without `fsync`, a sync tool, a hand edit, the disk.
+  The fix planned is an end marker in the save; it changes the format, so it goes to 6c-3 (decided by
+  Girquell, 2026-12-18), and saves from before it, which carry no marker, must still load.
 - ~~At stdin EOF `readChoice()` returns 0 forever~~ -- fixed: it throws on `std::cin.eof()`.
 
 
