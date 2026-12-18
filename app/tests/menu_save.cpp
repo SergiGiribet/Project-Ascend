@@ -64,6 +64,17 @@
 //                 one when the window is closed back in the tower must both still have floor 1 as it
 //                 was: neither main() nor the mission may roll it again. A roll again could come out
 //                 the same by chance, Retrieve at 7, about 1 in 230: a miss, never a false failure.
+//  13. tower   -- as 9, but Party 1 is due two seconds after the game opens, so the main menu still
+//                 lists it as out. 4 (the tower), and while the tower asks for a key the clock passes
+//                 the moment they are due; then 6 (not an option), 1 (send a party), 1 (Party 1). The
+//                 tower submenu calls catchUp at the start of each of its rounds too (decided by
+//                 Girquell, 2026-12-18): the next round tells the whole return there -- the heading,
+//                 the camp after it -- and Party 1 is home, not "already in the tower". The window is
+//                 closed inside the sending, and the save on disk must already hold the return: the
+//                 save comes right after that catchUp, as at the main menu. The test waits for the
+//                 real clock, about two seconds; the length of a floor 1 sortie is written here
+//                 (towerDueAt), and if it changes the scenario says the party was back too soon or
+//                 never, rather than passing.
 // Every scenario also checks that the keys did what they were meant to, and all but 6 that the main menu
 // was shown only once: the save cannot have come from leaving the submenu.
 //
@@ -89,6 +100,7 @@
 #include "Unit.h"
 #include "Utils.h"
 
+#include <chrono>
 #include <ctime>
 #include <cstdlib>
 #include <filesystem>
@@ -97,6 +109,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 // Everything main.cpp includes is already in, so the rename below reaches only main.cpp's own main().
@@ -627,6 +640,59 @@ static void kept()
     check(hasKept(saved), "kept: floor 1 was rolled already, and the save after the no has it rolled again");
 }
 
+// When the sortie written by writeTowerDue is due, in real seconds; set when it is written.
+static long long towerDueAt = 0;
+
+// The start save, and on top of it, as writeDue: Edric under Dagny, and Party 1 up floor 1 -- but due
+// two seconds from now, not long ago. A floor 1 sortie lasts 2 * 15 + 60 game minutes (sortieLength in
+// Incursion.cpp); realSeconds turns them into real seconds at whatever scale the test runs.
+static void writeTowerDue()
+{
+    GameState state;
+    Roster roster;
+    Barracks barracks;
+    TrainingCamp camp;
+    loadGame("save.txt", state, roster, barracks, camp);
+    camp.assignTrainee(4, 5, roster);
+    state.floorObjectives[1] = Objective{ObjectiveType::Hold, 5, 5};
+    Sortie sortie;
+    sortie.number = ++state.incursionCount;
+    sortie.partyIndex = 0;
+    sortie.floor = 1;
+    towerDueAt = nowSeconds() + 2;
+    sortie.departedAt = towerDueAt - realSeconds(2 * 15 * 1 + 60);
+    sortie.seed = 12345;
+    state.sorties.push_back(sortie);
+    state.lastSeen = 0;
+    saveGame("save.txt", state, roster, barracks, camp);
+}
+
+static void tower()
+{
+    const std::string heading = "=== Sortie 1: Party 1, floor 1 ===";
+    const std::string out = play({"4\n", "6\n1\n1\n"}, [] {
+        while (nowSeconds() <= towerDueAt) // one second past it, so no rounding can keep them up there
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }, writeTowerDue);
+    endedIn(out, "tower", heading, 1);
+    check(count(out, "Sortie 1: Party 1 went up to floor 1.") == 1,
+          "tower: the main menu did not list Party 1 as out, so they were back too soon");
+    check(count(out, "=== The Tower ===") == 2, "tower: the tower submenu was not shown twice");
+    check(out.find(heading) != std::string::npos && out.find(heading) > out.find("=== The Tower ==="),
+          "tower: the return was not told inside the tower submenu");
+    check(count(out, "Party 1 is already in the tower.") == 0,
+          "tower: Party 1 was back, and the tower still had them in it");
+
+    Loaded saved;
+    if (!loadClosed(saved, "tower"))
+        return;
+    check(saved.state.sorties.empty(), "tower: the save still has the sortie out");
+    const Unit &edric = saved.roster.findUnitById(5);
+    check(edric.getLevel() > 1 || edric.getExperience() > 0, "tower: the save does not have the camp's tick");
+    check(saved.roster.contains(3) && saved.roster.findUnitById(3).getStats().getHealth() == 100,
+          "tower: the save does not have Corvin rested");
+}
+
 int main()
 {
     // main() reads and writes save.txt where it runs. Under build/ that is a scratch copy; anywhere
@@ -660,6 +726,7 @@ int main()
     odds();
     nobody();
     kept();
+    tower();
 
     std::cout << (failures == 0 ? "PASS" : "FAIL") << std::endl;
     return failures == 0 ? 0 : 1;
