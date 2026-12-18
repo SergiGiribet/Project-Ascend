@@ -423,8 +423,8 @@ static bool hurt(size_t index, Sortie &sortie, const std::vector<Injury> &injuri
 
     out << "  " << victim.getName();
     if (!victim.getSkills().empty())
-        out << ", " << traitVoice(victim, sortie.floor) << " as ever, ";
-    out << "is wounded." << std::endl;
+        out << ", " << traitVoice(victim, sortie.floor) << " as ever,";
+    out << " is wounded." << std::endl; // the space belongs to the verb: a unit with no trait needs it too
 
     if (!victim.isAlive())
     {

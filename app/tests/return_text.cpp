@@ -26,6 +26,9 @@
 //   6. A sortie that does not carry exactly its party -- never entered, a member missing or carried
 //      twice, alive and fallen at once, or somebody who is not in the party -- is refused with
 //      std::runtime_error before anything lands: nothing printed, home untouched.
+//   7. A unit with no trait is wounded as "<Name> is wounded.", with the space -- it used to read
+//      "Aldois wounded.". No unit in the game has no trait today (the Generator gives one or two, and
+//      the injury that takes Reckless or Boaster away gives Alert), but the line must not depend on it.
 //   5. Floor taken and nobody back: the essence and the record still arrive (as before; the open
 //      design question is the debate's question 4). taken_by_nobody.cpp checks the figures; here the
 //      text of that return is held to the same order.
@@ -439,6 +442,36 @@ static void refused(const std::vector<Encounter> &encounters, const std::vector<
     }
 }
 
+// 7. The wound line of a unit with no trait. Every climber has their traits taken away before entering.
+static void bareWounds(const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries, int &bare)
+{
+    for (unsigned seed = 0; seed < 50; ++seed)
+    {
+        World w(ObjectiveType::Hold, 260, seed, false);
+        for (int id : w.team().getMembersIds())
+        {
+            Unit &u = w.roster.findUnitById(id);
+            const std::vector<std::string> traits = u.getSkills();
+            for (const std::string &t : traits)
+                u.removeSkill(t);
+        }
+        StepResult result = StepResult::Ongoing;
+        for (int calls = 0; result == StepResult::Ongoing && calls < 100; ++calls)
+            result = advanceSortie(w.state.sorties.at(0), w.team(), w.roster, w.state, encounters, injuries);
+        std::istringstream lines(w.state.sorties.at(0).chronicle);
+        std::string line;
+        while (std::getline(lines, line))
+        {
+            const size_t at = line.find("is wounded.");
+            if (at == std::string::npos)
+                continue;
+            ++bare;
+            check(at > 0 && line[at - 1] == ' ', "bare, seed " + std::to_string(seed),
+                  "a wound line has no space before \"is wounded.\"", ": \"" + line + "\"");
+        }
+    }
+}
+
 // 3. A scout's grave stores 0 and prints no number; a party's says which sortie.
 static void scouts(int &lost, int &back)
 {
@@ -495,6 +528,8 @@ int main()
     scouts(lost, back);
     int refusals = 0;
     refused(encounters, injuries, refusals);
+    int bare = 0;
+    bareWounds(encounters, injuries, bare);
 
     std::ofstream("return_text_screens.txt") << dumpReturn << "\n== the Necropolis, a scout lost after it\n"
                                              << dumpNecropolis << "\n== the Necropolis, empty\n"
@@ -508,6 +543,7 @@ int main()
               << std::endl;
     std::cout << "  scouts: " << lost << " lost, " << back << " back" << std::endl;
     std::cout << "  " << refusals << " returns that do not carry their party" << std::endl;
+    std::cout << "  " << bare << " wound lines of units with no trait" << std::endl;
     check(c.none > 0, "", "no return with nobody fallen: the case is not reached");
     check(c.one > 0, "", "no return with one fallen: the case is not reached");
     check(c.several > 0, "", "no return with two or more fallen: the order of the lines is not tested");
@@ -518,6 +554,7 @@ int main()
     check(c.remembered > 0, "", "no return with a grave from before: the case is not reached");
     check(c.fallenWhileEmpty > 0, "", "nobody fell up there with the Necropolis empty: the case is not reached");
     check(lost > 0, "", "no scout was lost: the case is not reached");
+    check(bare > 0, "", "no unit with no trait was wounded: the case is not reached");
     check(refusals == 6, "", "the six ways of not carrying the party were not all tried");
     check(back > 0, "", "no scout came back: the case is not reached");
     check(!dumpReturn.empty() && !dumpNecropolis.empty(), "", "no screens to write: the case is not reached");
