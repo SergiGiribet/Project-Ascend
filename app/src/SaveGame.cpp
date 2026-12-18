@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <system_error>
 #include <stdexcept>
 #include <sstream>
@@ -230,17 +231,58 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
     // Closing flushes what is still buffered, and that is where a full disk usually shows: only the
     // state after close() says whether every byte reached the file.
     out.close();
+    std::error_code error;
     if (out.fail())
+    {
+        // Ours, and half written: tidied away if it can be, and left for the next save to write over
+        // if it cannot. Not worth a second error.
+        std::filesystem::remove(tmp, error);
         throw std::runtime_error("Could not write save file: " + path);
+    }
 
     // std::filesystem::rename and not std::rename: the C one fails on Windows when the target exists,
     // which it always does after the first save, while this one replaces it on every platform (on
     // POSIX it is rename(2), on Windows MoveFileEx with MOVEFILE_REPLACE_EXISTING). The error_code
     // overload so that a failure is told like every other one here.
-    std::error_code error;
     std::filesystem::rename(tmp, path, error);
     if (error)
+    {
+        std::filesystem::remove(tmp, error);
         throw std::runtime_error("Could not replace save file: " + path);
+    }
+}
+
+bool SaveWarning::failed(Clock::time_point now)
+{
+    if (lastTold_ && now - *lastTold_ < REMIND_EVERY)
+        return false;
+    lastTold_ = now;
+    return true;
+}
+
+void SaveWarning::succeeded()
+{
+    lastTold_.reset();
+}
+
+bool saveOrWarn(const std::string &path, const GameState &state, const Roster &roster,
+                const Barracks &barracks, const TrainingCamp &camp, SaveWarning &warning,
+                SaveWarning::Clock::time_point now)
+{
+    try
+    {
+        saveGame(path, state, roster, barracks, camp);
+        warning.succeeded();
+        return true;
+    }
+    catch (const std::runtime_error &)
+    {
+        // A full disk is the player's to deal with, but locking them out of the game would do more
+        // harm than good. What failed is not told: the player can do nothing with it.
+        if (warning.failed(now))
+            std::cout << "Progress could not be saved. Anything saved before is untouched." << std::endl;
+        return false;
+    }
 }
 
 // The fields of the unit currently being read. They arrive one per line, and the Unit itself
