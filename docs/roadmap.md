@@ -784,9 +784,16 @@ is handled; rest starts when the party is back, not when the player opens the ga
 - **An end marker in the save**, so that `loadGame` refuses a save that stops between two blocks, or
   an empty one, instead of loading it as a game cut short (backlog, "Open defects and gaps"). It
   changes the format: saves from before it carry no marker and must still load.
-- **The tower submenu calls `catchUp`.** Today it only runs at the main menu, so a party that comes
-  back while the player is in the tower submenu is still "already in the tower" until they go back
-  to the main menu.
+- **The tower submenu calls `catchUp`** *(built 2026-12-18)*. It used to run only at the main menu, so
+  a party that came back while the player was in the tower submenu was still "already in the tower"
+  until they went back to the main menu. Now every round of the tower submenu starts as every round
+  of the main menu does, with one shared call, `catchUpAndSave` in `main.cpp`: `catchUp`, which tells
+  each return whole (heading, chronicle, graves, result, those who came back, the camp after it), and
+  the save right after it. A party due while the player waits at the tower's prompt is told at the
+  next round of the tower, as at the main menu. `app/tests/menu_save.cpp` (scenario `tower`) has a
+  party fall due while the tower asks for a key, and checks the return is told there, the party is
+  home, and the save on disk holds it when the window is closed. The parties and camp submenus do
+  not call it.
 
 ### 2e — Personalities, and the closing measurement
 

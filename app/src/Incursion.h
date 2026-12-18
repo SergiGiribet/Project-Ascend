@@ -151,8 +151,8 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 //       A system clock that has been wound BACK does not move time at all: `now` is clamped to
 //       lastSeen, so a party cannot be un-returned by changing the date. Winding it forward while
 //       the game is closed is not preventable and is accepted.
-//       Called on every main-menu redraw, so it must be cheap and must be safe to call when
-//       nothing is due -- which is nearly always.
+//       Called on every redraw of the main menu and of the tower submenu, so it must be cheap and
+//       must be safe to call when nothing is due -- which is nearly always.
 
 void printSorties(const GameState &state, const Barracks &barracks);
 // Pre: Every sortie in state.sorties must name a party that still exists.
