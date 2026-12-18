@@ -21,8 +21,8 @@
 // Two scenarios:
 //   1. cut short -- a save is on disk; the process may write files of FILE_LIMIT bytes at most
 //                   (RLIMIT_FSIZE), and the new save is longer, so writing it fails halfway, the way a
-//                   full disk does. saveGame must throw, and the save on disk must be the old one,
-//                   byte for byte, and still load.
+//                   full disk does. saveGame must throw, the half-written .tmp must be gone, and the
+//                   save on disk must be the old one, byte for byte, and still load.
 //   2. orphan    -- a .tmp left behind by an earlier failure, longer than the new save, is in the way.
 //                   The save goes through: it is exactly what a save with nothing in the way writes,
 //                   and no .tmp is left behind.
@@ -99,6 +99,24 @@ static void setFileLimit(rlim_t limit)
         throw std::runtime_error("setrlimit failed");
 }
 
+// The limit for as long as it lives, and the one from before after, however the scope is left: a save
+// that throws something unexpected must not leave the next scenario writing under the limit.
+class FileLimit
+{
+public:
+    explicit FileLimit(rlim_t limit)
+    {
+        getrlimit(RLIMIT_FSIZE, &original_);
+        setFileLimit(limit);
+    }
+    ~FileLimit() { setFileLimit(original_.rlim_cur); }
+    FileLimit(const FileLimit &) = delete;
+    FileLimit &operator=(const FileLimit &) = delete;
+
+private:
+    rlimit original_{};
+};
+
 static void cutShort()
 {
     const World before(1, 1);
@@ -107,27 +125,27 @@ static void cutShort()
     const std::string old = readAll(PATH);
 
     // Nothing may print while the limit is on: if the output is a file, it is a file too.
-    rlimit original{};
-    getrlimit(RLIMIT_FSIZE, &original);
     bool threw = false;
     std::string what;
-    setFileLimit(FILE_LIMIT);
-    try
     {
-        after.save(PATH);
+        FileLimit limit(FILE_LIMIT);
+        try
+        {
+            after.save(PATH);
+        }
+        catch (const std::runtime_error &e)
+        {
+            threw = true;
+            what = e.what();
+        }
     }
-    catch (const std::runtime_error &e)
-    {
-        threw = true;
-        what = e.what();
-    }
-    setFileLimit(original.rlim_cur);
 
     // The new save has to be longer than the limit, or nothing was cut short.
     after.save(DIR + "uncut.txt");
     check(readAll(DIR + "uncut.txt").size() > FILE_LIMIT, "cut short: the new save is not longer than the limit");
 
     check(threw, "cut short: saveGame did not throw std::runtime_error");
+    check(!std::filesystem::exists(TMP), "cut short: the half-written " + TMP + " was left behind");
     const std::string now = readAll(PATH);
     check(now == old, "cut short: the save on disk is not the one from before (" + std::to_string(now.size())
                           + " bytes, it was " + std::to_string(old.size()) + ")");
