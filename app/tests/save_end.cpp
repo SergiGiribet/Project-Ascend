@@ -30,7 +30,13 @@
 //                   waiting to enter.
 //   5. strict    -- the marker means the end: a line after it refuses to load; so does a version 1 save
 //                   that carries one, a version the game never wrote, and a first line that is not the
-//                   version.
+//                   version. A version line is "version 1" or "version 2" and nothing else: "version
+//                   2abc" and "version x" are refused with a runtime_error that names them. An "[end]"
+//                   line with spaces around it is refused too -- the game never writes one -- and the
+//                   error says the marker is malformed, not that it is missing.
+//   6. bom       -- a save that starts with a UTF-8 byte order mark, as a Windows editor may write it,
+//                   loads like the same save without one, version 1 or version 2: version 1 saves with
+//                   one always did (QA, PR #21).
 #include "SaveGame.h"
 
 #include <filesystem>
@@ -403,7 +409,19 @@ static void strict(const std::string &save)
         check(outcomeOf(text) == "runtime_error: Save file has an unknown version: " + version,
               "strict: version " + version + " gives \"" + outcomeOf(text) + "\"");
     }
-    check(refused(outcomeOf(replaceFirst(save, "version 2\n", "version x\n"))), "strict: \"version x\" loads");
+    for (const std::string version : {"x", "99999999999", "2abc", "2 ", ""})
+    {
+        const std::string text = replaceFirst(save, "version 2\n", "version " + version + "\n");
+        check(outcomeOf(text) == "runtime_error: Save file has an unknown version: " + version,
+              "strict: \"version " + version + "\" gives \"" + outcomeOf(text) + "\"");
+    }
+
+    for (const std::string marker : {"[end] ", " [end]", "[end]\t", "[end]\r", "\t[end] "})
+    {
+        const std::string text = replaceFirst(save, "\n[end]\n", "\n" + marker + "\n");
+        check(outcomeOf(text) == "runtime_error: Save file has a malformed end marker: \"" + marker + "\"",
+              "strict: the marker \"" + marker + "\" gives \"" + outcomeOf(text) + "\"");
+    }
 
     const std::string noVersion = replaceFirst(save, "version 2\n", "");
     check(outcomeOf(noVersion) == "runtime_error: Save file does not start with its version: essence 17",
@@ -411,6 +429,34 @@ static void strict(const std::string &save)
     const std::string late = replaceFirst(noVersion, "essence 17\n", "essence 17\nversion 2\n");
     check(outcomeOf(late) == "runtime_error: Save file does not start with its version: essence 17",
           "strict: a version line that is not the first gives \"" + outcomeOf(late) + "\"");
+}
+
+static const std::string BOM = "\xEF\xBB\xBF";
+
+static void bom(const std::string &save)
+{
+    Loaded old;
+    loadText(BOM + REAL_OLD, old);
+    check(old.outcome == "loaded", "bom: a version 1 save with a byte order mark does not load: " + old.outcome);
+    if (old.outcome == "loaded")
+        check(old.roster.size() == 5 && old.state.essence == 6 && old.barracks.count() == 1
+                  && old.state.floorObjectives.count(1) == 1,
+              "bom: a version 1 save with a byte order mark loads, but not as it was written");
+
+    Loaded now;
+    loadText(BOM + save, now);
+    check(now.outcome == "loaded", "bom: a version 2 save with a byte order mark does not load: " + now.outcome);
+    if (now.outcome == "loaded")
+    {
+        saveGame(DIR + "bom_again.txt", now.state, now.roster, now.barracks, now.camp);
+        check(readAll(DIR + "bom_again.txt") == save,
+              "bom: a version 2 save with a byte order mark, saved again, is not the save without it");
+    }
+
+    check(outcomeOf(BOM) == "runtime_error: Save file is empty",
+          "bom: a byte order mark alone gives \"" + outcomeOf(BOM) + "\"");
+    check(outcomeOf(BOM + save.substr(0, save.size() - END_LINE.size())) == "runtime_error: Save file ends before its end marker",
+          "bom: a version 2 save with a byte order mark and no marker does not say the marker is missing");
 }
 
 int main()
@@ -430,6 +476,8 @@ int main()
         old();
         std::cout << "5. strict" << std::endl;
         strict(save);
+        std::cout << "6. bom" << std::endl;
+        bom(save);
     }
     catch (const std::exception &e)
     {
