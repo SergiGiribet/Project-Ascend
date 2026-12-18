@@ -33,12 +33,12 @@
 //                 input runs out inside "Who becomes a trainee?", the loop that case runs within the
 //                 camp's round, so that loop has to save each trainee too.
 //   6. unsaved -- a save that cannot be written warns and the game goes on (Girquell, 2026-12-18). A
-//                 folder stands where save.txt.tmp goes, so saves fail: 2, 4, Vanguard, 7 (not an
-//                 option, a round too), 6 -- four saves fail, in a submenu and in the main menu, the
-//                 first is told and the rest, seconds later, are not (save_warning has the timing),
-//                 and the save on disk is still the start one. Then the folder is moved away
+//                 folder stands where save.txt.tmp goes, so saves fail: through the parties, the
+//                 tower and the camp, the trainee loop and the main menu, every place the game saves.
+//                 The first failure is told and the rest, seconds later, are not (save_warning has
+//                 the timing), and the save on disk is still the start one. Then the folder is moved away
 //                 (never deleted: it waits in blocker/ for the next run) and 2, 4, Rearguard saves
-//                 everything, Vanguard too.
+//                 everything.
 // Every scenario also checks that the keys did what they were meant to, and 1 to 5 that the main menu
 // was shown only once: the save cannot have come from leaving the submenu.
 //
@@ -362,16 +362,20 @@ static void unblock()
     std::filesystem::rename("save.txt.tmp", BLOCKER);
 }
 
-// 6. unsaved -- while saves cannot be written: 2 (the parties), 4, Vanguard, 7 (not an option), 6
-//               (back to the main menu). Four saves fail -- three rounds of the parties submenu and
-//               the main menu's round -- the first is told, and the game goes on. The save on disk
-//               is still the start one (copied to blocked.txt the moment main() asks for more). Then
-//               the obstacle goes: 2, 4, Rearguard, and that round saves everything, Vanguard too.
+// 6. unsaved -- while saves cannot be written, through every place the game saves:
+//                 2 (the parties), 4, Vanguard, 7 (not an option), 6 (back);
+//                 4 (the tower), 3 (back);
+//                 3 (the camp), 2, 4 (Dagny), 5 (Edric), 0 (the trainee loop), 7 (back).
+//               Every save fails -- the parties, the tower and the camp submenus, the trainee loop
+//               and the main menu -- the first is told, and the game goes on. The save on disk is
+//               still the start one (copied to blocked.txt the moment main() asks for more). Then
+//               the obstacle goes: 2, 4, Rearguard, and that round saves everything, Vanguard and
+//               Edric too.
 static void unsaved()
 {
     // The obstacle goes in once the start save is down, and comes out when the first part of the keys
     // runs out, right after the save on disk is copied to blocked.txt.
-    const std::string out = play({"2\n4\nVanguard\n7\n6\n", "2\n4\nRearguard\n"}, [] {
+    const std::string out = play({"2\n4\nVanguard\n7\n6\n4\n3\n3\n2\n4\n5\n0\n7\n", "2\n4\nRearguard\n"}, [] {
         std::ifstream from("save.txt", std::ios::binary);
         std::ofstream to("blocked.txt", std::ios::binary | std::ios::trunc);
         to << from.rdbuf();
@@ -389,10 +393,12 @@ static void unsaved()
                                             + std::to_string(count(out, SAVE_FAILED)) + " times, not once");
     check(count(out, "Rearguard forms up, empty and waiting.") == 1,
           "unsaved: the game did not go on after the saves failed");
-    // The main menu is shown twice here (the way back is part of the keys), so not endedIn.
+    // The main menu is shown 4 times here (the ways back are part of the keys), so not endedIn.
     check(count(out, "Fatal error: Input stream is closed.") == 1,
           "unsaved: the input did not run out where it was meant to");
-    check(count(out, "  9. Exit") == 2, "unsaved: the main menu was not shown twice");
+    check(count(out, "  9. Exit") == 4, "unsaved: the main menu was not shown 4 times");
+    check(count(out, "=== The Tower ===") == 1, "unsaved: the tower submenu was not shown once");
+    check(count(out, "Trainee assigned to the camp.") == 1, "unsaved: Edric was not assigned");
     check(count(out, "=== The Parties ===") == 5, "unsaved: the parties submenu was not shown 5 times");
 
     GameState blockedState;
@@ -415,6 +421,9 @@ static void unsaved()
         return;
     check(saved.barracks.count() == 3, "unsaved: once saves work again, the save holds "
                                            + std::to_string(saved.barracks.count()) + " parties, not 3");
+    const std::vector<TrainingCamp::Assignment> &camp = saved.camp.assignments();
+    check(camp.size() == 1 && camp[0].traineeIds == std::vector<int>{5},
+          "unsaved: once saves work again, the save does not have Edric under Dagny");
 }
 
 int main()
