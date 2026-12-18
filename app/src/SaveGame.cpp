@@ -1,7 +1,10 @@
 #include "SaveGame.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
+#include <iostream>
+#include <system_error>
 #include <stdexcept>
 #include <sstream>
 
@@ -63,7 +66,11 @@ static void writeDeath(std::ofstream &out, const DeathRecord &d)
 void saveGame(const std::string &path, const GameState &state, const Roster &roster,
               const Barracks &barracks, const TrainingCamp &camp)
 {
-    std::ofstream out(path);
+    // The save is written whole next to the old one, checked, and only then put in its place: until
+    // that moment the old one is not touched, so a write cut short leaves it as it was. A .tmp left
+    // behind by an earlier failure is simply written over.
+    const std::string tmp = path + ".tmp";
+    std::ofstream out(tmp, std::ios::out | std::ios::trunc);
     if (!out)
         throw std::runtime_error("Could not open save file: " + path);
 
@@ -219,6 +226,62 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
             out << "id " << f.unitId << "\n";
             writeDeath(out, f.record);
         }
+    }
+
+    // Closing flushes what is still buffered, and that is where a full disk usually shows: only the
+    // state after close() says whether every byte reached the file.
+    out.close();
+    std::error_code error;
+    if (out.fail())
+    {
+        // Ours, and half written: tidied away if it can be, and left for the next save to write over
+        // if it cannot. Not worth a second error.
+        std::filesystem::remove(tmp, error);
+        throw std::runtime_error("Could not write save file: " + path);
+    }
+
+    // std::filesystem::rename and not std::rename: the C one fails on Windows when the target exists,
+    // which it always does after the first save, while this one replaces it on every platform (on
+    // POSIX it is rename(2), on Windows MoveFileEx with MOVEFILE_REPLACE_EXISTING). The error_code
+    // overload so that a failure is told like every other one here.
+    std::filesystem::rename(tmp, path, error);
+    if (error)
+    {
+        std::filesystem::remove(tmp, error);
+        throw std::runtime_error("Could not replace save file: " + path);
+    }
+}
+
+bool SaveWarning::failed(Clock::time_point now)
+{
+    if (lastTold_ && now - *lastTold_ < REMIND_EVERY)
+        return false;
+    lastTold_ = now;
+    return true;
+}
+
+void SaveWarning::succeeded()
+{
+    lastTold_.reset();
+}
+
+bool saveOrWarn(const std::string &path, const GameState &state, const Roster &roster,
+                const Barracks &barracks, const TrainingCamp &camp, SaveWarning &warning,
+                SaveWarning::Clock::time_point now)
+{
+    try
+    {
+        saveGame(path, state, roster, barracks, camp);
+        warning.succeeded();
+        return true;
+    }
+    catch (const std::runtime_error &)
+    {
+        // A full disk is the player's to deal with, but locking them out of the game would do more
+        // harm than good. What failed is not told: the player can do nothing with it.
+        if (warning.failed(now))
+            std::cout << "Progress could not be saved. Anything saved before is untouched." << std::endl;
+        return false;
     }
 }
 

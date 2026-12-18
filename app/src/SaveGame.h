@@ -6,14 +6,61 @@
 #include "Roster.h"
 #include "GameState.h"
 
+#include <chrono>
+#include <optional>
 #include <string>
 
 void saveGame(const std::string &path, const GameState &state, const Roster &roster,
               const Barracks &barracks, const TrainingCamp &camp);
 // Pre: None.
-// Post: Writes the whole game to path, overwriting whatever was there. One slot, always: the
+// Post: Writes the whole game to path, replacing whatever was there. One slot, always: the
 //       save exists so the player can close the game, not so they can undo a death.
-//       Throws std::runtime_error if the file cannot be opened.
+//       It is written whole to path + ".tmp", in the same folder, and only once every byte is
+//       there is that file renamed over path. Until then path is not touched, so a save cut
+//       short -- the process killed, the disk full -- leaves the previous save as it was, and a
+//       .tmp left behind is written over by the next save. Throws std::runtime_error, with path
+//       left as it was, if the .tmp cannot be opened or written, or cannot replace path.
+//       The game does not call it directly but through saveOrWarn, so that a save that fails
+//       never stops it.
+
+// When a failed save is told (decided by Girquell, 2026-12-18). The game warns and goes on, and saves
+// every round, so a lasting failure -- a full disk -- would repeat the warning every round. It is told
+// the first time, then again only once REMIND_EVERY has gone by since it was last told, for as long as
+// saves keep failing; a save that works starts it over, and the next failure is told at once.
+class SaveWarning
+{
+public:
+    // steady_clock, not system_clock: the player changing the date must not bring the warning back
+    // early, or keep it away.
+    using Clock = std::chrono::steady_clock;
+
+    // How long the warning stays quiet while saves keep failing. Real time, not game time.
+    static constexpr std::chrono::minutes REMIND_EVERY{5};
+
+    bool failed(Clock::time_point now);
+    // Pre: now is not earlier than any time passed before.
+    // Post: Returns whether the save that just failed is to be told: it is the first since the game
+    //       started or since the last save that worked, or REMIND_EVERY or more has gone by since the
+    //       last one told. If it is, that is the new last one told.
+
+    void succeeded();
+    // Pre: None.
+    // Post: The next failed save is told whatever the time.
+
+private:
+    std::optional<Clock::time_point> lastTold_;
+};
+
+bool saveOrWarn(const std::string &path, const GameState &state, const Roster &roster,
+                const Barracks &barracks, const TrainingCamp &camp, SaveWarning &warning,
+                SaveWarning::Clock::time_point now = SaveWarning::Clock::now());
+// Pre: None.
+// Post: Saves with saveGame and returns true, telling `warning` that it worked (it prints nothing).
+//       If saveGame throws std::runtime_error it returns false and the game goes on; if
+//       warning.failed(now) says so it first prints "Progress could not be saved. Anything saved
+//       before is untouched." on a line of its own. The line holds whether or not anything was
+//       saved before, because saveGame leaves path as it was. Anything else saveGame throws goes
+//       through. `now` is a parameter so that the tests do not have to wait for the clock.
 
 bool loadGame(const std::string &path, GameState &state, Roster &roster,
               Barracks &barracks, TrainingCamp &camp);

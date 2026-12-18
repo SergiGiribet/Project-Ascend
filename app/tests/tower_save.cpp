@@ -32,8 +32,15 @@
 //   5. trainee -- 3, 2 (assign trainees), 4 (Dagny, the trainer), 5 (Edric): Edric is under Dagny. The
 //                 input runs out inside "Who becomes a trainee?", the loop that case runs within the
 //                 camp's round, so that loop has to save each trainee too.
-// It also checks that the keys did what they were meant to and that the main menu was shown only once:
-// the save cannot have come from leaving the submenu.
+//   6. unsaved -- a save that cannot be written warns and the game goes on (Girquell, 2026-12-18). A
+//                 folder stands where save.txt.tmp goes, so saves fail: through the parties, the
+//                 tower and the camp, the trainee loop and the main menu, every place the game saves.
+//                 The first failure is told and the rest, seconds later, are not (save_warning has
+//                 the timing), and the save on disk is still the start one. Then the folder is moved away
+//                 (never deleted: it waits in blocker/ for the next run) and 2, 4, Rearguard saves
+//                 everything.
+// Every scenario also checks that the keys did what they were meant to, and 1 to 5 that the main menu
+// was shown only once: the save cannot have come from leaving the submenu.
 //
 // If main() went on asking after the input is over (readChoice no longer throwing at the end of the
 // input), the test would loop for ever: a second request past the end, or a screenful of output after
@@ -60,10 +67,12 @@
 #include <ctime>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 // Everything main.cpp includes is already in, so the rename below reaches only main.cpp's own main().
 #define main gameMain
@@ -123,12 +132,25 @@ static void writeStart()
 // The keyboard: hands main() the keys and, the first time it asks for one more, copies save.txt to
 // closed.txt before saying the input is over. A second request past the end means main() did not stop
 // there, and would never stop: the test ends with exit 1.
+//
+// The keys may come in several parts: when one runs out and another follows, `between` is called and
+// the next part is handed out, so a scenario can change the world under main() while it waits for a key.
+// Ends the test at once, from inside a streambuf. An exception must never leave one: the stream would
+// swallow it into badbit, readChoice would read 0, and main() could loop for ever on "Invalid choice"
+// without asking either streambuf for anything that stops it.
+[[noreturn]] static void stopFromStream(const std::string &what)
+{
+    std::cerr << "FAIL: " << what << std::endl;
+    std::exit(1);
+}
+
 class Keyboard : public std::streambuf
 {
 public:
-    explicit Keyboard(const std::string &keys) : keys_(keys)
+    explicit Keyboard(const std::vector<std::string> &parts, std::function<void()> between = {})
+        : parts_(parts), between_(std::move(between))
     {
-        setg(&keys_[0], &keys_[0], &keys_[0] + keys_.size());
+        setg(&parts_[0][0], &parts_[0][0], &parts_[0][0] + parts_[0].size());
     }
 
     bool closed() const { return closed_; }
@@ -136,11 +158,42 @@ public:
 protected:
     int_type underflow() override
     {
-        if (closed_)
+        try
         {
-            std::cerr << "FAIL: main() asked for a key again after the input was over." << std::endl;
-            std::exit(1);
+            return nextKey();
         }
+        catch (const std::exception &e)
+        {
+            stopFromStream(std::string("the keyboard threw: ") + e.what());
+        }
+        catch (...)
+        {
+            stopFromStream("the keyboard threw");
+        }
+    }
+
+private:
+    int_type nextKey()
+    {
+        if (next_ < parts_.size())
+        {
+            if (between_)
+            {
+                try
+                {
+                    between_();
+                }
+                catch (const std::exception &e)
+                {
+                    stopFromStream(std::string("changing the world between the keys threw: ") + e.what());
+                }
+            }
+            std::string &part = parts_[next_++];
+            setg(&part[0], &part[0], &part[0] + part.size());
+            return traits_type::to_int_type(part[0]);
+        }
+        if (closed_)
+            stopFromStream("main() asked for a key again after the input was over.");
         closed_ = true;
         std::ifstream from("save.txt", std::ios::binary);
         std::ofstream to("closed.txt", std::ios::binary | std::ios::trunc);
@@ -148,8 +201,9 @@ protected:
         return traits_type::eof();
     }
 
-private:
-    std::string keys_;
+    std::vector<std::string> parts_;
+    std::function<void()> between_;
+    size_t next_ = 1;
     bool closed_ = false;
 };
 
@@ -165,31 +219,48 @@ public:
 protected:
     int_type overflow(int_type c) override
     {
+        try
+        {
+            return keep(c);
+        }
+        catch (const std::exception &e)
+        {
+            stopFromStream(std::string("the screen threw: ") + e.what());
+        }
+        catch (...)
+        {
+            stopFromStream("the screen threw");
+        }
+    }
+
+private:
+    int_type keep(int_type c)
+    {
         if (traits_type::eq_int_type(c, traits_type::eof()))
             return traits_type::not_eof(c);
         text_.push_back(traits_type::to_char_type(c));
         if (keyboard_.closed() && ++afterClosed_ > 10000)
-        {
-            std::cerr << "FAIL: main() keeps printing after the input was over." << std::endl;
-            std::exit(1);
-        }
+            stopFromStream("main() keeps printing after the input was over.");
         return c;
     }
 
-private:
     const Keyboard &keyboard_;
     std::string text_;
     int afterClosed_ = 0;
 };
 
-// Plays main() from the start save with `keys` as the whole of the keyboard, and returns what it printed.
-// closed.txt is first overwritten with an empty game, so a copy left by the previous scenario cannot
-// pass for this one.
-static std::string play(const std::string &keys)
+// Plays main() from the start save with `parts` as the whole of the keyboard (see Keyboard for
+// `between`), and returns what it printed. closed.txt is first overwritten with an empty game, so a copy
+// left by the previous scenario cannot pass for this one. `ready`, if given, runs once the start save
+// is written, right before main().
+static std::string play(const std::vector<std::string> &parts, std::function<void()> between = {},
+                        const std::function<void()> &ready = {})
 {
     writeStart();
     saveGame("closed.txt", GameState{}, Roster{}, Barracks{}, TrainingCamp{});
-    Keyboard input(keys);
+    if (ready)
+        ready();
+    Keyboard input(parts, std::move(between));
     Screen output(input);
     std::streambuf *oldIn = std::cin.rdbuf(&input);
     std::streambuf *oldOut = std::cout.rdbuf(&output);
@@ -237,7 +308,7 @@ static bool loadClosed(Loaded &saved, const std::string &scenario)
 
 static void party()
 {
-    const std::string out = play("4\n1\n1\n1\n");
+    const std::string out = play({"4\n1\n1\n1\n"});
     endedIn(out, "party", "=== The Tower ===", 2);
     check(count(out, "Party 1 sets out. Sortie 1.") == 1, "party: Party 1 did not set out");
 
@@ -257,7 +328,7 @@ static void party()
 
 static void scout()
 {
-    const std::string out = play("4\n2\n3\n1\n");
+    const std::string out = play({"4\n2\n3\n1\n"});
     endedIn(out, "scout", "=== The Tower ===", 2);
     check(count(out, "Corvin goes up to floor 1 and does not come back.") == 1, "scout: Corvin did not die");
 
@@ -273,7 +344,7 @@ static void scout()
 
 static void form()
 {
-    const std::string out = play("2\n4\nVanguard\n");
+    const std::string out = play({"2\n4\nVanguard\n"});
     endedIn(out, "form", "=== The Parties ===", 2);
     check(count(out, "Vanguard forms up, empty and waiting.") == 1, "form: Vanguard did not form");
 
@@ -288,7 +359,7 @@ static void form()
 
 static void slot()
 {
-    const std::string out = play("3\n5\n1\n");
+    const std::string out = play({"3\n5\n1\n"});
     endedIn(out, "slot", "=== Training Camp ===", 2);
     check(count(out, "New trainer slot bought.") == 1, "slot: no slot was bought");
 
@@ -303,7 +374,7 @@ static void slot()
 
 static void trainee()
 {
-    const std::string out = play("3\n2\n4\n5\n");
+    const std::string out = play({"3\n2\n4\n5\n"});
     endedIn(out, "trainee", "Who becomes a trainee?", 2);
     check(count(out, "=== Training Camp ===") == 1, "trainee: the camp menu came back, so the loop was left");
     check(count(out, "Trainee assigned to the camp.") == 1, "trainee: Edric was not assigned");
@@ -314,6 +385,89 @@ static void trainee()
     const std::vector<TrainingCamp::Assignment> &camp = saved.camp.assignments();
     check(camp.size() == 1 && camp[0].trainerId == 4 && camp[0].traineeIds == std::vector<int>{5},
           "trainee: the save does not have Edric under Dagny");
+}
+
+// What the game says when a save fails (Girquell, 2026-12-18: it warns and goes on).
+static const std::string SAVE_FAILED = "Progress could not be saved. Anything saved before is untouched.";
+
+// Where the obstacle waits between runs: a folder moved into the place of save.txt.tmp makes the
+// .tmp impossible to open, so every save fails until it is moved out again. Moved, never deleted.
+static const std::string BLOCKER = "blocker";
+
+static void block()
+{
+    if (!std::filesystem::exists(BLOCKER))
+        std::filesystem::create_directory(BLOCKER);
+    std::filesystem::rename(BLOCKER, "save.txt.tmp");
+}
+
+static void unblock()
+{
+    std::filesystem::rename("save.txt.tmp", BLOCKER);
+}
+
+// 6. unsaved -- while saves cannot be written, through every place the game saves:
+//                 2 (the parties), 4, Vanguard, 7 (not an option), 6 (back);
+//                 4 (the tower), 3 (back);
+//                 3 (the camp), 2, 4 (Dagny), 5 (Edric), 0 (the trainee loop), 7 (back).
+//               Every save fails -- the parties, the tower and the camp submenus, the trainee loop
+//               and the main menu -- the first is told, and the game goes on. The save on disk is
+//               still the start one (copied to blocked.txt the moment main() asks for more). Then
+//               the obstacle goes: 2, 4, Rearguard, and that round saves everything, Vanguard and
+//               Edric too.
+static void unsaved()
+{
+    // The obstacle goes in once the start save is down, and comes out when the first part of the keys
+    // runs out, right after the save on disk is copied to blocked.txt.
+    const std::string out = play({"2\n4\nVanguard\n7\n6\n4\n3\n3\n2\n4\n5\n0\n7\n", "2\n4\nRearguard\n"}, [] {
+        std::ifstream from("save.txt", std::ios::binary);
+        std::ofstream to("blocked.txt", std::ios::binary | std::ios::trunc);
+        to << from.rdbuf();
+        to.close();
+        unblock();
+    }, [] {
+        saveGame("blocked.txt", GameState{}, Roster{}, Barracks{}, TrainingCamp{}); // none left from before
+        block();
+    });
+    if (std::filesystem::exists("save.txt.tmp") && std::filesystem::is_directory("save.txt.tmp"))
+        unblock(); // the game stopped before the keyboard moved it out
+
+    check(count(out, "Fatal error: Could not") == 0, "unsaved: a save that failed stopped the game");
+    check(count(out, SAVE_FAILED) == 1, "unsaved: \"" + SAVE_FAILED + "\" was said "
+                                            + std::to_string(count(out, SAVE_FAILED)) + " times, not once");
+    check(count(out, "Rearguard forms up, empty and waiting.") == 1,
+          "unsaved: the game did not go on after the saves failed");
+    // The main menu is shown 4 times here (the ways back are part of the keys), so not endedIn.
+    check(count(out, "Fatal error: Input stream is closed.") == 1,
+          "unsaved: the input did not run out where it was meant to");
+    check(count(out, "  9. Exit") == 4, "unsaved: the main menu was not shown 4 times");
+    check(count(out, "=== The Tower ===") == 1, "unsaved: the tower submenu was not shown once");
+    check(count(out, "Trainee assigned to the camp.") == 1, "unsaved: Edric was not assigned");
+    check(count(out, "=== The Parties ===") == 5, "unsaved: the parties submenu was not shown 5 times");
+
+    GameState blockedState;
+    Roster blockedRoster;
+    Barracks blockedBarracks;
+    TrainingCamp blockedCamp;
+    try
+    {
+        loadGame("blocked.txt", blockedState, blockedRoster, blockedBarracks, blockedCamp);
+        check(blockedBarracks.count() == 1 && blockedRoster.size() == 5,
+              "unsaved: while saves failed, the save on disk was not the start one");
+    }
+    catch (const std::exception &e)
+    {
+        check(false, std::string("unsaved: while saves failed, the save on disk stopped loading: ") + e.what());
+    }
+
+    Loaded saved;
+    if (!loadClosed(saved, "unsaved"))
+        return;
+    check(saved.barracks.count() == 3, "unsaved: once saves work again, the save holds "
+                                           + std::to_string(saved.barracks.count()) + " parties, not 3");
+    const std::vector<TrainingCamp::Assignment> &camp = saved.camp.assignments();
+    check(camp.size() == 1 && camp[0].traineeIds == std::vector<int>{5},
+          "unsaved: once saves work again, the save does not have Edric under Dagny");
 }
 
 int main()
@@ -342,6 +496,7 @@ int main()
     form();
     slot();
     trainee();
+    unsaved();
 
     std::cout << (failures == 0 ? "PASS" : "FAIL") << std::endl;
     return failures == 0 ? 0 : 1;

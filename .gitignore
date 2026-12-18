@@ -37,8 +37,10 @@ Desktop.ini
 
 # === Partida en curs ===
 # Una sola ranura, sobreescrita constantment: es genera sola si no hi es, i no ha de viatjar
-# entre maquines ni entre branques.
+# entre maquines ni entre branques. El .tmp es on s'escriu abans de reemplacar-la, i nomes queda
+# si una desada s'ha tallat a mitges.
 app/save.txt
+app/save.txt.tmp
 
 # === Executable de Linux (g++/clang++) ===
 app/ascend
