@@ -24,13 +24,25 @@ the commit; when one grows into design, it moves to the [roadmap](roadmap.md).
 - Minor: in `GameState.h` the comment on `essence` is split in two by the one on `nextUnitId`.
 - Minor, style: `disbandParty` and `awayUnitIds` open their brace on the signature line, and
   `disbandParty` writes `for(` -- the rest of the file does neither.
-- **`loadGame` accepts a save that stops between two blocks, or an empty one** (seen 2026-12-18, #18).
-  It loads it as a game cut short, without a word: the units, graves or parties after the cut are
-  simply gone. It refuses a block that does not hold together, not a file that ends early. Since #18
-  the game no longer writes such a file (the save goes to a `.tmp` and is renamed over the old one),
-  so what is left comes from outside: a power cut without `fsync`, a sync tool, a hand edit, the disk.
-  The fix planned is an end marker in the save; it changes the format, so it goes to 6c-3 (decided by
-  Girquell, 2026-12-18), and saves from before it, which carry no marker, must still load.
+- ~~**`loadGame` accepts a save that stops between two blocks, or an empty one**~~ -- fixed in
+  `046d6b4` (6c-3): the save is version 2 and ends with an `[end]` line; a version 2 save without it,
+  or with anything after it, refuses to load, and so does a file with no version line, an empty one
+  included. Version 1 saves still load without it -- for those a cut cannot be told. A UTF-8 byte
+  order mark before the version line is skipped (QA, #21). Checked by `app/tests/save_end.cpp`.
+- **On Linux, a save with CRLF line endings loads empty, without a word** (seen by QA on #21,
+  2026-12-18; already so before it). `std::getline` leaves the `\r` on every line, so no block header
+  matches (`[unit]\r` is not `[unit]`) and every field goes unread: before #21 a version 1 save
+  loaded as a game with no units and no parties, and the next save wrote that over it. Since #21 the
+  version line is read whole, so `version 1\r` and `version 2\r` are refused ("unknown version") --
+  no longer lost, but not loaded either. On Windows the game reads in text mode and `\r\n` arrives as
+  `\n`, so this only bites a save copied from Windows to Linux as it is. Stripping a trailing `\r`
+  from each line in `loadGame` would mend it for every version.
+- **`loadGame` takes a save it cannot open for a first run** (seen 2026-12-18, reading the code for
+  the end marker). `std::ifstream` failing is read as "the file does not exist", but it also fails on
+  a file that exists and cannot be read: no permission, a directory, a lock held by another program
+  (a sync tool or an antivirus, on Windows). The game then starts a new one, and the save at the end of
+  the first round is renamed over the old one, which is lost. Only a file that does not exist should
+  be a first run; one that exists and cannot be opened should refuse, like a damaged one.
 - ~~At stdin EOF `readChoice()` returns 0 forever~~ -- fixed: it throws on `std::cin.eof()`.
 
 
