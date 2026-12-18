@@ -1100,6 +1100,9 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
     sortie.floor        = startFloor;
     sortie.departedAt   = nowSeconds();
     sortie.seed         = static_cast<unsigned int>(rng());
+    // The number is said now, so the player has it to look for in the waiting list, the heading and
+    // the graves (decided 2026-12-16).
+    std::cout << team.getName() << " sets out. Sortie " << sortie.number << "." << std::endl;
     return sortie;
 }
 
@@ -1226,8 +1229,9 @@ void printSorties(const GameState &state, const Barracks &barracks)
     long long now = nowSeconds();
     std::cout << std::endl;
     for (const Sortie &s : state.sorties)
-        std::cout << "  " << barracks.at(s.partyIndex).getName() << " is on floor " << s.floor
-                  << ". Expected back " << describeWait(minutesLeft(s, now)) << "." << std::endl;
+        std::cout << "  Sortie " << s.number << ": " << barracks.at(s.partyIndex).getName()
+                  << " went up to floor " << s.floor << ". Expected back " << describeWait(minutesLeft(s, now))
+                  << "." << std::endl;
 }
 
 std::vector<Encounter> loadEncounters(const std::string &path)

@@ -765,7 +765,11 @@ the fallen until then.
   scout's grave stores 0 and prints no number, a party's says `(sortie N)`, and the empty
   Necropolis says "No name has been written here... yet.", which stays true while the dead wait up
   there. A floor taken with nobody back still brings its essence and the record, as before (the
-  debate's question 4, to be looked at again in 6c-3). `app/tests/return_text.cpp` checks it.
+  debate's question 4, to be looked at again in 6c-3). `app/tests/return_text.cpp` checks it, and
+  that `returnSortie` refuses (throws, before anything lands) a sortie that does not carry exactly its
+  party. The number is said on setting out, `Party 2 sets out. Sortie 7.`, and in the waiting list,
+  `Sortie 7: Party 1 went up to floor 4. Expected back in about 2 hours.`; the late line ("They
+  should have been back by now.") waits for 6c-3.
 
 Still to come before 6c-3, from the same debate: saving on every turn of the tower menu, and writing
 the save to a temporary file and renaming it. And what 6c-3 and 6c-4 have to keep: the steps are

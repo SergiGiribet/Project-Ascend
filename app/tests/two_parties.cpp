@@ -14,9 +14,10 @@
 // a single sortie (equivalence.cpp) can tell them apart.
 //
 // Five scenarios, each must hold:
-//   1. holding back  -- saying no, or sending an empty party, does not use up a number.
+//   1. holding back  -- saying no, or sending an empty party, does not use up a number; saying yes
+//                       says it: "A sets out. Sortie 7.".
 //   2. died fighting -- sortie 7 is long and 8 short, so 8 is back first with the counter already
-//                       past 7. Each heading and each grave carries its own number. Here the floor
+//                       past 7. The waiting list, each heading and each grave carry its own number. Here the floor
 //                       kills them (hurt).
 //   3. died leaving  -- the same, with the floor taken and the death on the way out (clearFloor).
 //   4. order         -- back at the same moment, the lower number is told first even if the list
@@ -126,17 +127,20 @@ static void holdingBack()
     const Team &team = world.postings.barracks().at(0);
 
     std::optional<Sortie> sortie;
-    listen("1\n2\n", [&] { sortie = launchSortie(0, team, world.roster, world.state, rng); });
+    const std::string no = listen("1\n2\n", [&] { sortie = launchSortie(0, team, world.roster, world.state, rng); });
     check(!sortie, "they set out after the player said no");
+    check(!has(no, "sets out"), "saying no still says they set out");
     check(world.state.incursionCount == 6, "saying no used up a number");
 
     const Team nobody("Nobody");
-    listen("1\n1\n", [&] { sortie = launchSortie(0, nobody, world.roster, world.state, rng); });
+    const std::string empty = listen("1\n1\n", [&] { sortie = launchSortie(0, nobody, world.roster, world.state, rng); });
+    check(!has(empty, "sets out"), "an empty party is said to set out");
     check(!sortie, "an empty party set out");
     check(world.state.incursionCount == 6, "an empty party used up a number");
 
-    listen("1\n1\n", [&] { sortie = launchSortie(0, team, world.roster, world.state, rng); });
+    const std::string yes = listen("1\n1\n", [&] { sortie = launchSortie(0, team, world.roster, world.state, rng); });
     check(sortie && sortie->number == 7, "the first one to leave is not sortie 7");
+    check(has(yes, "A sets out. Sortie 7.\n"), "setting out does not say \"A sets out. Sortie 7.\"");
     check(world.state.incursionCount == 7, "the counter is not at the last sortie sent");
 }
 
@@ -147,7 +151,7 @@ static void sevenAndEight(int strength, const std::vector<Encounter> &encounters
                           const std::vector<Injury> &injuries)
 {
     const int SEEDS = 300;
-    int headingsWrong = 0, gravesWrong = 0, early = 0, spent = 0;
+    int headingsWrong = 0, gravesWrong = 0, early = 0, spent = 0, waitingWrong = 0;
     int gravesOfSeven = 0, gravesOfEight = 0;
     for (unsigned seed = 0; seed < SEEDS; ++seed)
     {
@@ -160,6 +164,11 @@ static void sevenAndEight(int strength, const std::vector<Encounter> &encounters
             return; // already reported by send
         for (Sortie &s : state.sorties)
             s.departedAt -= realSeconds(120);
+        // Both out: the waiting list gives each its own number, not the last one sent.
+        const std::string waiting = listen("", [&] { printSorties(state, world.postings.barracks()); });
+        if (!has(waiting, "  Sortie 7: A went up to floor 4. Expected back ")
+            || !has(waiting, "  Sortie 8: B went up to floor 1. Expected back "))
+            ++waitingWrong;
 
         const std::string first = listen("", [&] {
             catchUp(world.postings, world.roster, state, encounters, injuries, rng);
@@ -187,6 +196,7 @@ static void sevenAndEight(int strength, const std::vector<Encounter> &encounters
     const std::string of = " of " + std::to_string(SEEDS);
     check(early == 0, "7 was not still out when 8 came back, in " + std::to_string(early) + of);
     check(headingsWrong == 0, "a heading has the wrong number in " + std::to_string(headingsWrong) + of);
+    check(waitingWrong == 0, "the waiting list has the wrong number in " + std::to_string(waitingWrong) + of);
     check(gravesWrong == 0, std::to_string(gravesWrong) + " graves have the wrong number");
     check(spent == 0, "coming back moved the counter in " + std::to_string(spent) + of);
     check(gravesOfSeven > 0 && gravesOfEight > 0, "one of the two never dies, the case is not exercised");

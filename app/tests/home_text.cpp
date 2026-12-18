@@ -250,6 +250,10 @@ static void checkShape(const World &w, const std::string &screens, const std::st
 {
     const std::vector<std::string> roster = section(screens, "roster");
     const std::vector<std::string> parties = section(screens, "parties");
+    // The waiting list: the sortie's number, the party and the floor they went up to, nothing more.
+    check(has(section(screens, "sorties"), "  Sortie 7: Party 1 went up to floor 3. Expected back any time now."),
+          when + ": the waiting list does not read \"Sortie 7: Party 1 went up to floor 3. Expected back any time"
+                 " now.\"");
     for (int id : w.barracks.at(1).getMembersIds())
     {
         const Unit &u = w.roster.findUnitById(id);

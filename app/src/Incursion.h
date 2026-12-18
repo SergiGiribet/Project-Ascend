@@ -49,7 +49,8 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
 //       `team` and `roster` are const on purpose: deciding to enter cannot hurt anyone, and the
 //       compiler is what says so.
 //       The sortie gets its number here, the next one in state.incursionCount, and only once the
-//       player has said yes: holding back does not use one up.
+//       player has said yes: holding back does not use one up. It is said there and then:
+//       "<Party> sets out. Sortie N.".
 //       If the floor is new its objective is rolled here and cached in state.floorObjectives, so
 //       what the player was shown is what they will face. The seed is drawn from `rng` here and
 //       never again: from this line on, the sortie owes nothing to anything that happens at home.
@@ -143,8 +144,10 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 
 void printSorties(const GameState &state, const Barracks &barracks);
 // Pre: Every sortie in state.sorties must name a party that still exists.
-// Post: Prints one line per party currently inside the tower -- which party, which floor, and how
-//       long until they are due -- or nothing at all when none are out. This is the only place the
+// Post: Prints one line per party currently inside the tower -- the sortie's number, which party,
+//       the floor they went up to, and roughly how long until they are due: "Sortie 7: Party 1 went
+//       up to floor 4. Expected back in about 2 hours." -- or nothing at all when none are out. "Went
+//       up", not "is on": it stays true whatever they are doing up there. This is the only place the
 //       player is told that a sortie exists, so it runs before the menu, every time.
 //       It reads nothing of what has happened up there (fs, chronicle, climbers, fallen, essence):
 //       home waits for the party to be back to hear of it (decided 2026-12-16).
