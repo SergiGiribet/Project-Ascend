@@ -945,7 +945,8 @@ StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster,
 // Everything the sortie brings home lands first, all of it and once, and only then is it told, in the
 // order decided on 2026-12-16: a heading that gives nothing away; the chronicle; one line per fallen,
 // in the order they fell, so the player finds each name in the story before the reward; the result,
-// with the record and the essence; and those who came back. Nothing is printed, saved or asked in
+// with the record and the essence; and those who came back, or, if nobody did, "No one came back to
+// tell it. The tower remembers.". Nothing is printed, saved or asked in
 // between, so there is no moment when home knows half.
 // What lands: the essence; the graves, in the order they fell, each taking its unit off the roster;
 // the survivors as they came down -- wounds, injuries, traits, experience and level -- over the
@@ -1028,6 +1029,8 @@ void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster
                   << " the tower will mend them." << std::endl;
         team.printTeam(roster, {}); // they are back: the figures are theirs again
     }
+    else // nobody to list: the tower speaks where the survivors would be (Girquell, 2026-12-18)
+        std::cout << "No one came back to tell it. The tower remembers." << std::endl;
 }
 
 bool resolveSortie(const Sortie &sortie, Team &team, Roster &roster, GameState &state,

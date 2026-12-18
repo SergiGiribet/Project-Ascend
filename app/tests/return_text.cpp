@@ -15,7 +15,8 @@
 //   1. The return applies everything first, printing nothing, and only then tells it, in this order: a
 //      neutral heading, "=== Sortie 7: Party 1, floor 3 ===", which gives nothing away; the chronicle;
 //      one line per fallen, "<Name>'s name is cut into the Necropolis.", in the order they fell; the
-//      result, with the record and the essence; and those who came back. Nothing is saved and nothing
+//      result, with the record and the essence; and those who came back -- or, when nobody did, "No
+//      one came back to tell it. The tower remembers." (Girquell, 2026-12-18). Nothing is saved and nothing
 //      is read from the keyboard in between: by the first character printed, home has it all.
 //   2. The graves are inscribed in the order they fell, behind those already there, and only the
 //      sortie's own dead get a line.
@@ -125,6 +126,7 @@ private:
 };
 
 static const std::string EMPTY_NECROPOLIS = "The Necropolis is empty. No name has been written here... yet.\n";
+static const std::string NOBODY_BACK = "No one came back to tell it. The tower remembers.\n";
 static const std::string COME_BACK =
     "They come back down still carrying their wounds. Only rest away from the tower will mend them.\n";
 
@@ -308,7 +310,7 @@ static void oneReturn(ObjectiveType type, int difficulty, unsigned seed, bool re
                                + "  |  Essence: " + std::to_string(w.state.essence) + "\n";
     const Team &team = w.postings.barracks().at(w.party);
     const std::string back = team.getMembersIds().empty()
-                                 ? std::string()
+                                 ? NOBODY_BACK
                                  : COME_BACK + captured([&] { team.printTeam(w.roster, {}); });
 
     check(told.compare(0, heading.size(), heading) == 0, when,
@@ -331,9 +333,11 @@ static void oneReturn(ObjectiveType type, int difficulty, unsigned seed, bool re
           when, "the lines \"... name is cut into the Necropolis.\" are not one per fallen of this sortie");
     const size_t atResult = told.find(cleared ? "=== Floor taken ===" : "=== Floor held them ===");
     check(atResult != std::string::npos && atResult >= at, when, "the result does not come after the fallen");
-    check(back.empty() ? told.find("They come back down") == std::string::npos
-                       : told.size() >= back.size() && told.compare(told.size() - back.size(), back.size(), back) == 0,
-          when, "those who came back are not the end of it");
+    check(told.size() >= back.size() && told.compare(told.size() - back.size(), back.size(), back) == 0,
+          when, "those who came back, or the line for nobody, are not the end of it");
+    check(count(told, NOBODY_BACK) == (team.getMembersIds().empty() ? 1u : 0u)
+              && (team.getMembersIds().empty() ? told.find("They come back down") == std::string::npos : true),
+          when, "\"No one came back to tell it.\" is not there exactly when nobody came back");
     const std::string whole = heading + done.chronicle + "\n" + fallenLines + (fallenLines.empty() ? "" : "\n")
                               + closing + back;
     if (told != whole)

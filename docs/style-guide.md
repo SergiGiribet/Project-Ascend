@@ -108,7 +108,8 @@ Climbing further is death.                             <- mathematically guarant
 
 **The return** (`returnSortie`: everything lands first, then this, with nothing saved or asked in
 between; the heading gives nothing away, each name comes after its story and before the reward, and
-the last two lines print only if someone is left alive):
+the last two lines print only if someone is left alive -- if nobody is, the tower speaks in their
+place):
 ```
 
 === Sortie <n>: <party>, floor <floor> ===
@@ -122,6 +123,10 @@ the last two lines print only if someone is left alive):
 Tower record: floor <y>  |  Essence: <e>
 They come back down still carrying their wounds. Only rest away from the tower will mend them.
 <the party, using the unit line format>
+```
+With nobody left alive, the last two lines are instead:
+```
+No one came back to tell it. The tower remembers.
 ```
 
 **Long text screen** (intro and future narrative screens):

@@ -103,7 +103,8 @@ void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster
 //       is it told, in this order: the heading, "=== Sortie N: <party>, floor F ===", which gives
 //       nothing away; sortie.chronicle; "<Name>'s name is cut into the Necropolis." for each of
 //       sortie.fallen, in the order they fell; the result, with the record and the essence; and
-//       those who came back, if anyone did. Nothing is printed, saved or read in between.
+//       those who came back -- or, if nobody did, "No one came back to tell it. The tower
+//       remembers.". Nothing is printed, saved or read in between.
 //       By the Pre the sortie carries its party: advanceSortie copies it as they enter, and the
 //       check above holds it to that.
 //       The sortie is left as it was; dropping it, and the chronicle with it, is the caller's job.
