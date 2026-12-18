@@ -368,6 +368,9 @@ int main()
                         break;
                     }
                     }
+                    // Every round of every menu is saved (Girquell, 2026-12-18): closing the window
+                    // here must not undo what was just done to the parties.
+                    saveGame("save.txt", state, roster, postings.barracks(), postings.camp());
 
                 } while (choice != 6);
                 break;
@@ -436,6 +439,9 @@ int main()
                             {
                                 std::cout << e.what() << std::endl;
                             }
+                            // One trainee per turn of this loop, and each one saved: it runs within
+                            // a single round of the camp, whose save comes only when it ends.
+                            saveGame("save.txt", state, roster, postings.barracks(), postings.camp());
                         } while (true);
                         break;
                     }
@@ -493,6 +499,9 @@ int main()
                         std::cout << "Invalid choice. Please try again." << std::endl;
                         break;
                     }
+                    // Every round of every menu is saved (Girquell, 2026-12-18): closing the window
+                    // here must not undo a slot bought or a trainer assigned.
+                    saveGame("save.txt", state, roster, postings.barracks(), postings.camp());
                 } while (choice != 7);
                 break;
             }
