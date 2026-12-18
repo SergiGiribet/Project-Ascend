@@ -70,11 +70,12 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 //      supported.
 // Post: Fills all four from the file and returns true. Returns FALSE and touches nothing if
 //       the file does not exist -- that is not an error, it is a first run. A file that exists has
-//       to start with its version line, "version 1" or "version 2", or loading throws
-//       std::runtime_error -- an empty one too. A version 2 save has to end with an "[end]" line, with
-//       nothing but blank lines after it, or loading throws std::runtime_error: it stopped early, and
-//       whatever was after the cut is not guessed at. A version 1 save, from before the marker, loads
-//       without one and is refused with one. Parties are
+//       to start with its version line, exactly "version 1" or "version 2", or loading throws
+//       std::runtime_error -- an empty one too. A UTF-8 byte order mark before it is skipped. A
+//       version 2 save has to end with an "[end]" line, exactly that, with nothing but blank lines
+//       after it, or loading throws std::runtime_error: it stopped early, and whatever was after the
+//       cut is not guessed at. A version 1 save, from before the marker, loads without one and is
+//       refused with one. Parties are
 //       written after the units they hold, and so is the training camp, so that every member
 //       already exists on the roster by the time something asks for it.
 //       A sortie from a save older than Sortie::number gets the next numbers in
