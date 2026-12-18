@@ -1,4 +1,5 @@
-// The tower submenu saves at the end of every round (decided by Girquell, 2026-12-17). NOT part of the
+// Every menu saves at the end of every round: the tower submenu (decided by Girquell, 2026-12-17), and
+// the parties and training camp submenus with it (decided by Girquell, 2026-12-18). NOT part of the
 // game build (tasks.json compiles main.cpp and src/*.cpp only). It plays the game's own main() with the
 // keyboard replaced, so it runs where it is started and writes save.txt, closed.txt and sessions/ there:
 // it refuses to start unless the working directory is under a folder called build and holds no
@@ -12,8 +13,9 @@
 // Exit 0 and "PASS" is the pass.
 //
 // The bug: the game saved only at the end of each round of the main menu, so whatever happened inside
-// the tower submenu reached the disk only once the player left it. Close the window there, after
-// sending a party or losing a scout, and the next run had the party at home and the scout alive.
+// a submenu reached the disk only once the player left it. Close the window in the tower, after
+// sending a party or losing a scout, and the next run had the party at home and the scout alive; in
+// the parties or the camp, and what was done there was undone.
 //
 // Closing the window kills the process: no catch runs and no destructor either. So what counts is what
 // is on disk at the moment main() asks for a key it will never get. Each scenario writes a known save
@@ -23,8 +25,13 @@
 // happened. A save made on the way out of main() -- in a catch, in a destructor -- lands in save.txt
 // after the copy, and does not count:
 //   1. party -- 4 (the tower), 1 (send a party), 1 (Party 1), 1 (send them in): the sortie is in it.
-//   2. scout -- 4, 2 (send a scout), 3 (Corvin, 5 HP), 1 (yes): no scout under 10 HP comes back, the
-//               wound alone kills them, so Corvin is off the roster and in the Necropolis.
+//   2. scout   -- 4, 2 (send a scout), 3 (Corvin, 5 HP), 1 (yes): no scout under 10 HP comes back,
+//                 the wound alone kills them, so Corvin is off the roster and in the Necropolis.
+//   3. form    -- 2 (the parties), 4 (form a party), Vanguard: the save has a second party, Vanguard.
+//   4. slot    -- 3 (the camp), 5 (buy a slot), 1 (yes): 300 essence less 250, and 2 slots.
+//   5. trainee -- 3, 2 (assign trainees), 4 (Dagny, the trainer), 5 (Edric): Edric is under Dagny. The
+//                 input runs out inside "Who becomes a trainee?", the loop that case runs within the
+//                 camp's round, so that loop has to save each trainee too.
 // It also checks that the keys did what they were meant to and that the main menu was shown only once:
 // the save cannot have come from leaving the submenu.
 //
@@ -91,8 +98,8 @@ static Unit makeUnit(int id, const std::string &name, int hp)
     return unit;
 }
 
-// The save every scenario starts from: Anselm and Brannoc in Party 1, Corvin in no party with 5 HP, no
-// sortie, nothing climbed.
+// The save every scenario starts from: Anselm and Brannoc in Party 1, Corvin in no party with 5 HP,
+// Dagny a trainer with nobody under her, Edric in nothing, 300 essence, no sortie, nothing climbed.
 static void writeStart()
 {
     GameState state;
@@ -102,10 +109,14 @@ static void writeStart()
     roster.addUnit(makeUnit(1, "Anselm", 100));
     roster.addUnit(makeUnit(2, "Brannoc", 100));
     roster.addUnit(makeUnit(3, "Corvin", 5));
-    state.nextUnitId = 4;
+    roster.addUnit(makeUnit(4, "Dagny", 100));
+    roster.addUnit(makeUnit(5, "Edric", 100));
+    state.nextUnitId = 6;
+    state.essence = 300;
     const int party = barracks.create("Party 1");
     barracks.assign(1, party, roster);
     barracks.assign(2, party, roster);
+    camp.addTrainer(4, roster);
     saveGame("save.txt", state, roster, barracks, camp);
 }
 
@@ -198,22 +209,41 @@ struct Loaded
     TrainingCamp camp;
 };
 
-static void endedInTheTower(const std::string &out, const std::string &scenario)
+// The input ran out once, the main menu was shown once, and `shown` was printed `times` times: the
+// keys went where they were meant to, and the submenu was never left.
+static void endedIn(const std::string &out, const std::string &scenario, const std::string &shown, int times)
 {
     check(count(out, "Fatal error: Input stream is closed.") == 1,
           scenario + ": the input did not run out where it was meant to");
     check(count(out, "  9. Exit") == 1, scenario + ": the main menu came back, so the submenu was left");
-    check(count(out, "=== The Tower ===") == 2, scenario + ": the tower submenu was not shown twice");
+    check(count(out, shown) == times,
+          scenario + ": \"" + shown + "\" was not shown " + std::to_string(times) + " times");
+}
+
+// closed.txt, loaded; a save that does not load is a failure, not a crash.
+static bool loadClosed(Loaded &saved, const std::string &scenario)
+{
+    try
+    {
+        loadGame("closed.txt", saved.state, saved.roster, saved.barracks, saved.camp);
+        return true;
+    }
+    catch (const std::exception &e)
+    {
+        check(false, scenario + ": closed.txt does not load: " + e.what());
+        return false;
+    }
 }
 
 static void party()
 {
     const std::string out = play("4\n1\n1\n1\n");
-    endedInTheTower(out, "party");
+    endedIn(out, "party", "=== The Tower ===", 2);
     check(count(out, "Party 1 sets out. Sortie 1.") == 1, "party: Party 1 did not set out");
 
     Loaded saved;
-    loadGame("closed.txt", saved.state, saved.roster, saved.barracks, saved.camp);
+    if (!loadClosed(saved, "party"))
+        return;
     check(saved.state.sorties.size() == 1, "party: the save holds " + std::to_string(saved.state.sorties.size())
                                                + " sorties, not the one sent");
     if (saved.state.sorties.size() == 1)
@@ -228,16 +258,62 @@ static void party()
 static void scout()
 {
     const std::string out = play("4\n2\n3\n1\n");
-    endedInTheTower(out, "scout");
+    endedIn(out, "scout", "=== The Tower ===", 2);
     check(count(out, "Corvin goes up to floor 1 and does not come back.") == 1, "scout: Corvin did not die");
 
     Loaded saved;
-    loadGame("closed.txt", saved.state, saved.roster, saved.barracks, saved.camp);
+    if (!loadClosed(saved, "scout"))
+        return;
     check(!saved.roster.contains(3), "scout: Corvin is still on the roster in the save");
-    check(saved.roster.size() == 2, "scout: the save's roster holds " + std::to_string(saved.roster.size())
-                                        + " units, not 2");
+    check(saved.roster.size() == 4, "scout: the save's roster holds " + std::to_string(saved.roster.size())
+                                        + " units, not 4");
     const std::vector<DeathRecord> &graves = saved.state.necropolis.records();
     check(graves.size() == 1 && graves[0].name == "Corvin", "scout: Corvin's grave is not in the save");
+}
+
+static void form()
+{
+    const std::string out = play("2\n4\nVanguard\n");
+    endedIn(out, "form", "=== The Parties ===", 2);
+    check(count(out, "Vanguard forms up, empty and waiting.") == 1, "form: Vanguard did not form");
+
+    Loaded saved;
+    if (!loadClosed(saved, "form"))
+        return;
+    check(saved.barracks.count() == 2, "form: the save holds " + std::to_string(saved.barracks.count())
+                                           + " parties, not 2");
+    if (saved.barracks.count() == 2)
+        check(saved.barracks.at(1).getName() == "Vanguard", "form: the second party in the save is not Vanguard");
+}
+
+static void slot()
+{
+    const std::string out = play("3\n5\n1\n");
+    endedIn(out, "slot", "=== Training Camp ===", 2);
+    check(count(out, "New trainer slot bought.") == 1, "slot: no slot was bought");
+
+    Loaded saved;
+    if (!loadClosed(saved, "slot"))
+        return;
+    check(saved.state.essence == 50, "slot: the save has " + std::to_string(saved.state.essence)
+                                         + " essence, not 50");
+    check(saved.camp.purchasedSlots() == 2, "slot: the save has " + std::to_string(saved.camp.purchasedSlots())
+                                                + " trainer slots, not 2");
+}
+
+static void trainee()
+{
+    const std::string out = play("3\n2\n4\n5\n");
+    endedIn(out, "trainee", "Who becomes a trainee?", 2);
+    check(count(out, "=== Training Camp ===") == 1, "trainee: the camp menu came back, so the loop was left");
+    check(count(out, "Trainee assigned to the camp.") == 1, "trainee: Edric was not assigned");
+
+    Loaded saved;
+    if (!loadClosed(saved, "trainee"))
+        return;
+    const std::vector<TrainingCamp::Assignment> &camp = saved.camp.assignments();
+    check(camp.size() == 1 && camp[0].trainerId == 4 && camp[0].traineeIds == std::vector<int>{5},
+          "trainee: the save does not have Edric under Dagny");
 }
 
 int main()
@@ -263,6 +339,9 @@ int main()
 
     party();
     scout();
+    form();
+    slot();
+    trainee();
 
     std::cout << (failures == 0 ? "PASS" : "FAIL") << std::endl;
     return failures == 0 ? 0 : 1;
