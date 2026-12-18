@@ -551,9 +551,20 @@ static void checkOneSortiePerParty(const std::vector<Sortie> &sorties)
 bool loadGame(const std::string &path, GameState &state, Roster &roster,
               Barracks &barracks, TrainingCamp &camp)
 {
+    // Only a save that is not there is a first run. One that is there and cannot be read -- no
+    // permission, a folder by that name, a lock held by another program -- refuses to load like a
+    // damaged one: taken for a first run, the save at the end of the first round would replace it.
+    std::error_code ec;
+    const std::filesystem::file_status status = std::filesystem::status(path, ec);
+    if (status.type() == std::filesystem::file_type::not_found)
+        return false;
+    if (ec)
+        throw std::runtime_error("Save file cannot be checked: " + path + ": " + ec.message());
+    if (!std::filesystem::is_regular_file(status))
+        throw std::runtime_error("Save file is not a regular file: " + path);
     std::ifstream in(path);
     if (!in)
-        return false;
+        throw std::runtime_error("Save file cannot be opened: " + path);
 
     PendingUnit pending;   // a [unit], or a [climber]: the same fields
     PendingDeath dying;
@@ -634,6 +645,11 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
     std::string line;
     while (std::getline(in, line))
     {
+        // A CRLF line ending, as in a save written on Windows and copied here as it is: the "\r" is not
+        // part of the line. Read in text mode, Windows takes it off itself; elsewhere it is left on.
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+
         // A UTF-8 byte order mark, as a Windows editor may put at the start of the file: not part of
         // the save. A version 1 save with one always loaded, because its version line went unread.
         if (firstLine)
@@ -909,6 +925,11 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
         }
 
     }
+
+    // The loop ends at the end of the file or at a read that failed; only the first is the end of the
+    // save.
+    if (in.bad())
+        throw std::runtime_error("Save file could not be read to its end: " + path);
 
     // Before the last block is closed: a save cut inside it may not hold together either, and the cut
     // is what is wrong with it.

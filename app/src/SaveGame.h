@@ -69,10 +69,14 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 // Pre: state, roster, barracks and camp should be empty; loading into a game in progress is not
 //      supported.
 // Post: Fills all four from the file and returns true. Returns FALSE and touches nothing if
-//       the file does not exist -- that is not an error, it is a first run. A file that exists has
-//       to start with its version line, exactly "version 1" or "version 2", or loading throws
-//       std::runtime_error -- an empty one too. A UTF-8 byte order mark before it is skipped. A
-//       version 2 save has to end with an "[end]" line, exactly that, with nothing but blank lines
+//       the file does not exist -- that is not an error, it is a first run. A path that exists and
+//       cannot be read -- not a regular file, no permission, locked, or whether it exists cannot be
+//       told -- throws std::runtime_error naming it, and so does a read that fails before the end.
+//       A "\r" at the end of a line, from CRLF line endings, is taken off before anything else.
+//       A file that exists has to start with its version line, exactly "version 1" or "version 2",
+//       or loading throws std::runtime_error -- an empty one too. A UTF-8 byte order mark before it
+//       is skipped.
+//       A version 2 save has to end with an "[end]" line, exactly that, with nothing but blank lines
 //       after it, or loading throws std::runtime_error: it stopped early, and whatever was after the
 //       cut is not guessed at. A version 1 save, from before the marker, loads without one and is
 //       refused with one. Parties are
