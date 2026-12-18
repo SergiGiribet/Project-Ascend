@@ -250,6 +250,10 @@ static void checkShape(const World &w, const std::string &screens, const std::st
 {
     const std::vector<std::string> roster = section(screens, "roster");
     const std::vector<std::string> parties = section(screens, "parties");
+    // The waiting list: the sortie's number, the party and the floor they went up to, nothing more.
+    check(has(section(screens, "sorties"), "  Sortie 7: Party 1 went up to floor 3. Expected back any time now."),
+          when + ": the waiting list does not read \"Sortie 7: Party 1 went up to floor 3. Expected back any time"
+                 " now.\"");
     for (int id : w.barracks.at(1).getMembersIds())
     {
         const Unit &u = w.roster.findUnitById(id);
@@ -281,10 +285,13 @@ static void checkShape(const World &w, const std::string &screens, const std::st
         if (line.find("in the tower") != std::string::npos)
             check(line.find(" - ") == std::string::npos, when + ": a party line of a unit in the tower carries figures: "
                                                              + line);
-    // A hook is on the sheet and in no list of parties, at home (Home) or up there (Ciro).
+    // A hook is on the sheet and in no list of parties, at home (Home) or up there (Ciro). Only a unit
+    // that has one is checked and counted: an empty hook is in every line, and would prove nothing.
     for (const int id : {1, 4})
     {
         const std::string &hook = w.roster.findUnitById(id).getHook();
+        if (hook.empty())
+            continue;
         ++membersWithHook;
         check(screens.find("== parties\n") != std::string::npos
                   && std::none_of(parties.begin(), parties.end(),

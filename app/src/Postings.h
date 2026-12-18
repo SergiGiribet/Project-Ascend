@@ -99,8 +99,9 @@ public:
     void buySlot();
     // Pre: the caller has already charged camp().nextSlotCost() essence.
 
-    void tickCamp(Roster &roster, const std::vector<Injury> &injuries, std::mt19937 &rng);
-    // Post: as TrainingCamp::tick. By the invariant, it never touches a unit in a party.
+    std::vector<std::string> tickCamp(Roster &roster, const std::vector<Injury> &injuries, std::mt19937 &rng);
+    // Post: as TrainingCamp::tick, and returns what it returns. By the invariant, it never touches
+    //       a unit in a party.
 
     // Morts ------------------------------------------------------------------------------------
     void purgeDead(const Roster &roster);

@@ -14,9 +14,10 @@
 // a single sortie (equivalence.cpp) can tell them apart.
 //
 // Five scenarios, each must hold:
-//   1. holding back  -- saying no, or sending an empty party, does not use up a number.
+//   1. holding back  -- saying no, or sending an empty party, does not use up a number; saying yes
+//                       says it: "A sets out. Sortie 7.".
 //   2. died fighting -- sortie 7 is long and 8 short, so 8 is back first with the counter already
-//                       past 7. Each heading and each grave carries its own number. Here the floor
+//                       past 7. The waiting list, each heading and each grave carry its own number. Here the floor
 //                       kills them (hurt).
 //   3. died leaving  -- the same, with the floor taken and the death on the way out (clearFloor).
 //   4. order         -- back at the same moment, the lower number is told first even if the list
@@ -24,6 +25,10 @@
 //                       its number.
 //   5. old save      -- a save from before sorties had a number gives them the next ones in the order
 //                       of the list, the same ones every time it is loaded, and they survive a save.
+//   6. the camp      -- both back in one catchUp, each return followed by its own tick of the camp.
+//                       A tick that tells something ends that return's block, under a blank line and
+//                       "=== Meanwhile, at the training camp ==="; a quiet one (an empty camp, or
+//                       nobody levels up and nothing goes wrong) prints no heading at all.
 #include "Incursion.h"
 #include "SaveGame.h"
 #include "Utils.h"
@@ -73,9 +78,11 @@ static bool has(const std::string &text, const std::string &what)
     return text.find(what) != std::string::npos;
 }
 
+// The heading the return opens with. Sortie 7 is always party A's and 8 party B's.
 static std::string heading(int number, int floor)
 {
-    return "=== Sortie " + std::to_string(number) + ": floor " + std::to_string(floor) + " ===";
+    return "=== Sortie " + std::to_string(number) + ": " + (number == 7 ? "A" : "B") + ", floor "
+           + std::to_string(floor) + " ===";
 }
 
 // Anselm alone in party 0 and Berta alone in party 1, both on 1 HP: any wound kills. Six sorties
@@ -124,17 +131,20 @@ static void holdingBack()
     const Team &team = world.postings.barracks().at(0);
 
     std::optional<Sortie> sortie;
-    listen("1\n2\n", [&] { sortie = launchSortie(0, team, world.roster, world.state, rng); });
+    const std::string no = listen("1\n2\n", [&] { sortie = launchSortie(0, team, world.roster, world.state, rng); });
     check(!sortie, "they set out after the player said no");
+    check(!has(no, "sets out"), "saying no still says they set out");
     check(world.state.incursionCount == 6, "saying no used up a number");
 
     const Team nobody("Nobody");
-    listen("1\n1\n", [&] { sortie = launchSortie(0, nobody, world.roster, world.state, rng); });
+    const std::string empty = listen("1\n1\n", [&] { sortie = launchSortie(0, nobody, world.roster, world.state, rng); });
+    check(!has(empty, "sets out"), "an empty party is said to set out");
     check(!sortie, "an empty party set out");
     check(world.state.incursionCount == 6, "an empty party used up a number");
 
-    listen("1\n1\n", [&] { sortie = launchSortie(0, team, world.roster, world.state, rng); });
+    const std::string yes = listen("1\n1\n", [&] { sortie = launchSortie(0, team, world.roster, world.state, rng); });
     check(sortie && sortie->number == 7, "the first one to leave is not sortie 7");
+    check(has(yes, "A sets out. Sortie 7.\n"), "setting out does not say \"A sets out. Sortie 7.\"");
     check(world.state.incursionCount == 7, "the counter is not at the last sortie sent");
 }
 
@@ -145,7 +155,7 @@ static void sevenAndEight(int strength, const std::vector<Encounter> &encounters
                           const std::vector<Injury> &injuries)
 {
     const int SEEDS = 300;
-    int headingsWrong = 0, gravesWrong = 0, early = 0, spent = 0;
+    int headingsWrong = 0, gravesWrong = 0, early = 0, spent = 0, waitingWrong = 0;
     int gravesOfSeven = 0, gravesOfEight = 0;
     for (unsigned seed = 0; seed < SEEDS; ++seed)
     {
@@ -158,6 +168,11 @@ static void sevenAndEight(int strength, const std::vector<Encounter> &encounters
             return; // already reported by send
         for (Sortie &s : state.sorties)
             s.departedAt -= realSeconds(120);
+        // Both out: the waiting list gives each its own number, not the last one sent.
+        const std::string waiting = listen("", [&] { printSorties(state, world.postings.barracks()); });
+        if (!has(waiting, "  Sortie 7: A went up to floor 4. Expected back ")
+            || !has(waiting, "  Sortie 8: B went up to floor 1. Expected back "))
+            ++waitingWrong;
 
         const std::string first = listen("", [&] {
             catchUp(world.postings, world.roster, state, encounters, injuries, rng);
@@ -185,6 +200,7 @@ static void sevenAndEight(int strength, const std::vector<Encounter> &encounters
     const std::string of = " of " + std::to_string(SEEDS);
     check(early == 0, "7 was not still out when 8 came back, in " + std::to_string(early) + of);
     check(headingsWrong == 0, "a heading has the wrong number in " + std::to_string(headingsWrong) + of);
+    check(waitingWrong == 0, "the waiting list has the wrong number in " + std::to_string(waitingWrong) + of);
     check(gravesWrong == 0, std::to_string(gravesWrong) + " graves have the wrong number");
     check(spent == 0, "coming back moved the counter in " + std::to_string(spent) + of);
     check(gravesOfSeven > 0 && gravesOfEight > 0, "one of the two never dies, the case is not exercised");
@@ -305,6 +321,118 @@ static void checkNumbers(const std::string &path, const std::string &when)
     saveGame("resaved.txt", state, roster, barracks, camp);
 }
 
+static const std::string CAMP_HEADING = "=== Meanwhile, at the training camp ===";
+
+// Whether a line is the camp's: what TrainingCamp::tick tells, and nothing in a return says.
+static bool campLine(const std::string &line)
+{
+    return (line.find(" under ") != std::string::npos && line.find("'s drills.") != std::string::npos)
+           || line.find(" is maimed in a training accident -- now ") != std::string::npos
+           || line.find(" takes a hard knock at the drills, but shakes it off.") != std::string::npos;
+}
+
+// 6. Corvin trains Dalla. Dalla starts 1 XP short of level 2 (the first tick levels her up, the
+//    second rarely has anything to say) or at 0 (rarely anything), or the camp is empty.
+static void camp(const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries)
+{
+    const int SEEDS = 300;
+    int told = 0, quiet = 0, mixed = 0, wrong = 0, notTwo = 0;
+    for (unsigned seed = 0; seed < SEEDS; ++seed)
+    {
+        World world(50);
+        if (seed % 3 != 0)
+        {
+            const char *names[] = {"Corvin", "Dalla"};
+            for (int id : {3, 4})
+            {
+                Unit unit(id);
+                unit.setName(names[id - 3]);
+                unit.setStats(Stats(100, 100, 10, 10));
+                world.roster.addUnit(unit);
+            }
+            if (seed % 3 == 1)
+                world.roster.findUnitById(4).addExperience(99);
+            world.postings.addTrainer(3, world.roster);
+            world.postings.assignTrainee(3, 4, world.roster);
+        }
+        for (int number : {7, 8})
+        {
+            Sortie sortie;
+            sortie.number = number;
+            sortie.partyIndex = number - 7;
+            sortie.floor = 2;
+            sortie.departedAt = number == 7 ? 1000 : 2000;
+            sortie.seed = seed * 2 + static_cast<unsigned int>(number);
+            world.state.sorties.push_back(sortie);
+        }
+        std::mt19937 rng(seed);
+        const std::string out = listen("", [&] {
+            catchUp(world.postings, world.roster, world.state, encounters, injuries, rng);
+        });
+
+        std::vector<size_t> starts;
+        for (size_t at = out.find("\n=== Sortie "); at != std::string::npos; at = out.find("\n=== Sortie ", at + 1))
+            starts.push_back(at);
+        if (starts.size() != 2)
+        {
+            ++notTwo;
+            continue;
+        }
+        // Each tick comes after its own return: nothing before 7's, and Dalla's level, from the first
+        // tick, inside 7's block.
+        if (starts[0] != 0)
+            ++wrong;
+        if (seed % 3 == 1
+            && out.substr(0, starts[1]).find("  Dalla reaches level 2 under Corvin's drills.\n") == std::string::npos)
+            ++wrong;
+        starts.push_back(out.size());
+        bool saidSomething[2] = {false, false};
+        for (int b = 0; b < 2; ++b)
+        {
+            const std::string block = out.substr(starts[b], starts[b + 1] - starts[b]);
+            std::string lines, line;
+            std::istringstream in(block);
+            while (std::getline(in, line))
+                if (campLine(line))
+                    lines += line + "\n";
+            size_t headings = 0;
+            for (size_t at = block.find(CAMP_HEADING); at != std::string::npos; at = block.find(CAMP_HEADING, at + 1))
+                ++headings;
+            if (lines.empty())
+            {
+                ++quiet;
+                if (headings != 0)
+                    ++wrong;
+                continue;
+            }
+            ++told;
+            saidSomething[b] = true;
+            // The block ends with the heading, a blank line above it and not two, and the camp's lines.
+            const std::string tail = "\n\n" + CAMP_HEADING + "\n" + lines;
+            const bool ends = block.size() > tail.size()
+                              && block.compare(block.size() - tail.size(), tail.size(), tail) == 0
+                              && block[block.size() - tail.size() - 1] != '\n';
+            bool indented = true;
+            std::istringstream each(lines);
+            while (std::getline(each, line))
+                indented = indented && line.compare(0, 2, "  ") == 0 && line[2] != ' ';
+            if (headings != 1 || !ends || !indented)
+                ++wrong;
+        }
+        if (saidSomething[0] != saidSomething[1])
+            ++mixed;
+        if (out.find("\n\n\n") != std::string::npos)
+            ++wrong;
+    }
+    check(notTwo == 0, "both did not come back in one catchUp, in " + std::to_string(notTwo) + " seeds");
+    check(wrong == 0, "the camp's heading is wrong in " + std::to_string(wrong) + " places");
+    check(told > 0, "the camp never had anything to tell: the case is not reached");
+    check(quiet > 0, "the camp always had something to tell: the quiet case is not reached");
+    check(mixed > 0, "no catchUp had one tick that told something and one that did not");
+    std::cout << "  " << told << " ticks that told something, " << quiet << " quiet, " << mixed
+              << " catchUps with one of each, in " << SEEDS << " seeds" << std::endl;
+}
+
 static void oldSave()
 {
     std::ofstream("old.txt") << OLD_SAVE;
@@ -328,6 +456,8 @@ int main()
     order(encounters, injuries);
     std::cout << "5. old save" << std::endl;
     oldSave();
+    std::cout << "6. the camp" << std::endl;
+    camp(encounters, injuries);
 
     if (failures > 0)
     {

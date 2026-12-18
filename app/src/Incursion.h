@@ -34,9 +34,10 @@ void runScoutMission(int scoutId, Postings &postings, Roster &roster, GameState 
 //       state.floorObjectives, so it is the one that floor will really present. A survivor comes
 //       back wounded (SCOUT_WOUND_MIN..MAX) and their claim is stored in state.floorReports for
 //       that floor. If the risk roll or the wound kills them they bring nothing back -- the death
-//       IS the report -- and they are recorded in state.necropolis, removed from the roster and
-//       purged from every party and from the camp (Postings::purgeDead): a scout is picked from
-//       the whole roster, so they may belong to any party, to the camp, or to neither.
+//       IS the report -- and they are recorded in state.necropolis (with turn 0: a scout has no
+//       sortie of their own, and the grave prints no number), removed from the roster and purged
+//       from every party and from the camp (Postings::purgeDead): a scout is picked from the whole
+//       roster, so they may belong to any party, to the camp, or to neither.
 
 std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roster &roster,
                                    GameState &state, std::mt19937 &rng);
@@ -48,7 +49,8 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
 //       `team` and `roster` are const on purpose: deciding to enter cannot hurt anyone, and the
 //       compiler is what says so.
 //       The sortie gets its number here, the next one in state.incursionCount, and only once the
-//       player has said yes: holding back does not use one up.
+//       player has said yes: holding back does not use one up. It is said there and then:
+//       "<Party> sets out. Sortie N.".
 //       If the floor is new its objective is rolled here and cached in state.floorObjectives, so
 //       what the player was shown is what they will face. The seed is drawn from `rng` here and
 //       never again: from this line on, the sortie owes nothing to anything that happens at home.
@@ -65,13 +67,13 @@ enum class StepResult {
 
 StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster, const GameState &state,
                          const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries);
-// Pre: `team` must be the party named by sortie.partyIndex, sortie.number must be set (the heading
-//      and the graves carry it), and the floor's objective must already be in
+// Pre: `team` must be the party named by sortie.partyIndex, sortie.number must be set (the graves
+//      carry it), and the floor's objective must already be in
 //      state.floorObjectives (throws std::out_of_range otherwise). The sortie carries its party
 //      exactly when it is on its floor (sortie.fs), as launchSortie makes it and loadGame lets it
 //      through. Calling again after Cleared or Lost is a bug.
 // Post: Does ONE thing per call. If the party has not entered yet (sortie.fs is empty) it enters --
-//       the copy of the party, the heading, the encounter, the trait roll -- and returns Ongoing.
+//       the copy of the party, the encounter, the trait roll -- and returns Ongoing.
 //       Otherwise it plays one step and returns what that step came to.
 //       It changes nothing but `sortie`: `team`, `roster` and `state` are const, and the compiler is
 //       what says so. The copy is taken from them as the party enters (sortie.climbers, in the
@@ -88,14 +90,23 @@ StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster,
 void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster, GameState &state);
 // Pre: `team` must be the party named by sortie.partyIndex, and the last advanceSortie on this
 //      sortie must have returned Cleared (cleared == true) or Lost (cleared == false). Call it
-//      once per sortie: everything it applies, it applies again if called twice.
+//      once per sortie: everything it applies, it applies again if called twice. The sortie must
+//      carry exactly its party: every member of `team` once, among sortie.climbers and
+//      sortie.fallen together, and nobody else. Otherwise it throws std::runtime_error, naming the
+//      unit and the sortie, before anything lands -- home is left exactly as it was. That also
+//      refuses a sortie that never entered, which carries nobody.
 // Post: The party is back, and everything that happened up there reaches home, all of it and only
 //       now: sortie.essence is added to state.essence; each of sortie.fallen, in the order they fell,
 //       is inscribed in the Necropolis and taken off the roster; each of sortie.climbers replaces its
 //       unit on the roster as it came down (wounds, injuries, traits, experience, level); the party is
 //       purged of its dead; and state.highestFloor rises if the floor was new and taken. Only then
-//       is it told: sortie.chronicle, then the closing lines. Nothing is printed or read in between.
-//       By the Pre the sortie carries its party: advanceSortie copies it as they enter.
+//       is it told, in this order: the heading, "=== Sortie N: <party>, floor F ===", which gives
+//       nothing away; sortie.chronicle; "<Name>'s name is cut into the Necropolis." for each of
+//       sortie.fallen, in the order they fell; the result, with the record and the essence; and
+//       those who came back -- or, if nobody did, "No one came back to tell it. The tower
+//       remembers.". Nothing is printed, saved or read in between.
+//       By the Pre the sortie carries its party: advanceSortie copies it as they enter, and the
+//       check above holds it to that.
 //       The sortie is left as it was; dropping it, and the chronicle with it, is the caller's job.
 
 bool resolveSortie(const Sortie &sortie, Team &team, Roster &roster, GameState &state,
@@ -119,7 +130,10 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 // Post: Brings the world up to the present. Any sortie whose time is up is taken out of
 //       state.sorties and played out -- printing everything that happened up there, in one go,
 //       because nobody was watching. Each one that comes back gets one tick of the camp and one rest
-//       of its own, right after it: once per sortie back, never per step and never per call.
+//       of its own, right after it: once per sortie back, never per step and never per call. If the
+//       tick has anything to tell, it is told right after that return, under its own heading: a
+//       blank line, "=== Meanwhile, at the training camp ===", and the camp's lines two spaces in.
+//       A tick with nothing to tell prints nothing, heading included.
 //       state.lastSeen is advanced to now.
 //       When several are due at once they are played out in the order they came back, not the
 //       order they left; back at the same moment, the lower number goes first. Each one leaves
@@ -134,8 +148,10 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 
 void printSorties(const GameState &state, const Barracks &barracks);
 // Pre: Every sortie in state.sorties must name a party that still exists.
-// Post: Prints one line per party currently inside the tower -- which party, which floor, and how
-//       long until they are due -- or nothing at all when none are out. This is the only place the
+// Post: Prints one line per party currently inside the tower -- the sortie's number, which party,
+//       the floor they went up to, and roughly how long until they are due: "Sortie 7: Party 1 went
+//       up to floor 4. Expected back in about 2 hours." -- or nothing at all when none are out. "Went
+//       up", not "is on": it stays true whatever they are doing up there. This is the only place the
 //       player is told that a sortie exists, so it runs before the menu, every time.
 //       It reads nothing of what has happened up there (fs, chronicle, climbers, fallen, essence):
 //       home waits for the party to be back to hear of it (decided 2026-12-16).

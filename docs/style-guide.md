@@ -74,10 +74,13 @@ canonical formats below.
 ----------------------------------------
 ```
 
-**Tombstone** (Necropolis):
+**Tombstone** (Necropolis; a scout goes up without a sortie, so their grave has no number):
 ```
-  <Name>, <Trait> and <Trait> - fell on floor <floor> (incursion <n>), <cause>.
+  <Name>, <Trait> and <Trait> - fell on floor <floor> (sortie <n>), <cause>.
+  <Name>, <Trait> - fell on floor <floor>, lost scouting the floor alone.
 ```
+With nobody in it: `The Necropolis is empty. No name has been written here... yet.` -- it does not
+say that nobody has fallen, which would be false while a party's dead wait up there.
 
 **Incursion chronicle** (the `Floor N:` line presents the ENCOUNTER; everything that happens is
 indented below it, in this order: trait event → outcome → essence yield → level-ups →
@@ -103,12 +106,38 @@ Something waits above, and it is not afraid of you.    <- only max luck survives
 Climbing further is death.                             <- mathematically guaranteed defeat
 ```
 
-**Incursion closing** (the rest line prints only if someone is left alive):
+**The return** (`returnSortie`: everything lands first, then this, with nothing saved or asked in
+between; the heading gives nothing away, each name comes after its story and before the reward, and
+the last two lines print only if someone is left alive -- if nobody is, the tower speaks in their
+place):
 ```
-=== Incursion <n> over ===
-Highest floor this run: <x>  |  Tower record: <y>
-The survivors rest and tend their wounds.
-<survivor list using the unit line format>
+
+=== Sortie <n>: <party>, floor <floor> ===
+
+<the chronicle>
+
+<Name>'s name is cut into the Necropolis.     <- one per fallen, in the order they fell, then a blank
+<Name>'s name is cut into the Necropolis.
+
+=== Floor taken ===                           <- or === Floor held them ===
+Tower record: floor <y>  |  Essence: <e>
+They come back down still carrying their wounds. Only rest away from the tower will mend them.
+<the party, using the unit line format>
+```
+With nobody left alive, the last two lines are instead:
+```
+No one came back to tell it. The tower remembers.
+```
+
+**The camp after a return** (`catchUp`: each return is followed by one tick of the camp; only a
+tick that has something to tell is printed, under its heading, and a quiet one prints nothing):
+```
+<the end of the return>
+
+=== Meanwhile, at the training camp ===
+  <Name> reaches level <n> under <Trainer>'s drills.
+  <Name> takes a hard knock at the drills, but shakes it off.
+  <Name> is maimed in a training accident -- now <injury>.
 ```
 
 **Long text screen** (intro and future narrative screens):

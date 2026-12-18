@@ -142,28 +142,26 @@ void TrainingCamp::purgeDead(const Roster &roster)
 
 // A training mishap: 15% a permanent injury, 85% a passing scrape that never kills (HP floored
 // at 1). Shared by trainees and the (much safer) trainer.
-static void applyTrainingHarm(Unit &u, const std::vector<Injury> &injuries, std::mt19937 &rng)
+// Returns the line that tells it.
+static std::string applyTrainingHarm(Unit &u, const std::vector<Injury> &injuries, std::mt19937 &rng)
 {
     std::uniform_int_distribution<int> severity(1, 100);
     if (severity(rng) <= 15)
     {
         std::string injury = applyInjury(u, injuries, rng);
-        std::cout << "  " << u.getName() << " is maimed in a training accident -- now "
-                  << injury << "." << std::endl;
+        return u.getName() + " is maimed in a training accident -- now " + injury + ".";
     }
-    else
-    {
-        Stats s = u.getStats();
-        std::uniform_int_distribution<int> dmg(10, 25);
-        s.setHealth(std::max(1, s.getHealth() - dmg(rng)));
-        u.setStats(s);
-        std::cout << "  " << u.getName() << " takes a hard knock at the drills, but shakes it off."
-                  << std::endl;
-    }
+    Stats s = u.getStats();
+    std::uniform_int_distribution<int> dmg(10, 25);
+    s.setHealth(std::max(1, s.getHealth() - dmg(rng)));
+    u.setStats(s);
+    return u.getName() + " takes a hard knock at the drills, but shakes it off.";
 }
 
-void TrainingCamp::tick(Roster &roster, const std::vector<Injury> &injuries, std::mt19937 &rng)
+std::vector<std::string> TrainingCamp::tick(Roster &roster, const std::vector<Injury> &injuries,
+                                            std::mt19937 &rng)
 {
+    std::vector<std::string> told;
     std::uniform_int_distribution<int> pct(1, 100);       // trainee incident: 2%
     std::uniform_int_distribution<int> permille(1, 1000); // trainer incident: 0.3%
 
@@ -176,16 +174,17 @@ void TrainingCamp::tick(Roster &roster, const std::vector<Injury> &injuries, std
         {
             Unit &t = roster.findUnitById(id);
             if (t.addExperience(xp) > 0)
-                std::cout << "  " << t.getName() << " reaches level " << t.getLevel()
-                          << " under " << trainer.getName() << "'s drills." << std::endl;
+                told.push_back(t.getName() + " reaches level " + std::to_string(t.getLevel()) + " under "
+                               + trainer.getName() + "'s drills.");
             if (pct(rng) <= 2)
-                applyTrainingHarm(t, injuries, rng);
+                told.push_back(applyTrainingHarm(t, injuries, rng));
         }
 
         Unit &tr = roster.findUnitById(a.trainerId);
         if (permille(rng) <= 3)
-            applyTrainingHarm(tr, injuries, rng);
+            told.push_back(applyTrainingHarm(tr, injuries, rng));
     }
+    return told;
 }
 
 void TrainingCamp::print(const Roster &roster) const

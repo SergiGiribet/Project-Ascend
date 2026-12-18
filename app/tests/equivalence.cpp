@@ -9,12 +9,19 @@
 // grave in full). The script compiles it once against a baseline commit and once against the
 // working tree and diffs the two outputs. Identical output, character for character, is the pass.
 //
+// The grid is played twice. The first time every world starts with an empty Necropolis, as it always
+// has. The second time, on fewer seeds, each world remembers two graves from before -- a party's and
+// a scout's -- so the Generator echoes them: some of the party carry a hook, which is printed with the
+// unit, and the graves this sortie digs go behind the old ones.
+//
 // A grid that never reaches a case proves nothing about it, so the run also counts the sorties
 // with a death, with a permanent injury, with essence found beyond a Retrieve's objective, and
-// with the floor taken and nobody left. The counts go to stderr, outside the diff, and any of
-// them at 0 makes it exit 1, which stops the script. Each case is counted on its own, not in
-// combination: of the sorties taken with nobody left, only one is a Retrieve, and it found no
-// extra, so this grid cannot see a Retrieve's extra lost when nobody is back.
+// with the floor taken and nobody left; and, in the second pass, the sorties that set out with a
+// hook in the party, those that come back with one, and those that add a grave to the old ones. The
+// counts go to stderr, outside the diff, and any of them at 0 makes it exit 1, which stops the
+// script. Each case is counted on its own, not in combination: of the sorties taken with nobody
+// left, only two are Retrieves, and neither found extra, so this grid cannot see a Retrieve's extra
+// lost when nobody is back.
 // tests/taken_by_nobody.cpp does, and has to keep passing alongside this one.
 //
 // incursionCount is NOT printed: when a sortie gets its number is the game's business. The number
@@ -85,6 +92,8 @@ static void printState(const Roster &roster, const Team &party, const GameState 
         std::cout << " | injuries " << u.getInjuries().size();
         for (const Injury &injury : u.getInjuries())
             std::cout << ", " << injury.name;
+        if (!u.getHook().empty()) // only the second pass has any: the first prints as it always did
+            std::cout << " | hook " << u.getHook();
         std::cout << std::endl;
     }
 }
@@ -106,12 +115,15 @@ int main()
     const int LAST_LEGS = 40;
     const int percents[] = {LAST_LEGS, 60, 85, 92, 97, 100, 103, 108, 115, 140};
     const int SEEDS = 30;
+    const int SEEDS_REMEMBERED = 15; // the second pass, with two graves from before
 
     int cases = 0;
     int withDeath = 0, withInjury = 0, withExtra = 0, takenByNobody = 0;
+    int withHookUp = 0, withHookBack = 0, withGraveAdded = 0;
+    for (const bool remembered : {false, true})
     for (ObjectiveType type : types)
         for (int percent : percents)
-            for (int seed = 1; seed <= SEEDS; ++seed)
+            for (int seed = 1; seed <= (remembered ? SEEDS_REMEMBERED : SEEDS); ++seed)
             {
                 // A fresh world per case. The generator seed varies with the case so the party's
                 // traits vary too: Retrieve's pushesOn and every traitFit depend on them.
@@ -122,6 +134,14 @@ int main()
                 Generator gen("resources", genRng);
                 barracks.create("A");
                 state.incursionCount = seed; // so a grave's sortie number is not 1 in every case
+                if (remembered)
+                {
+                    // One of the party's, from the last sortie sent, and a scout's, who has no sortie.
+                    state.necropolis.addRecord(DeathRecord{"Odile Marsh", 3, "taken by an accident too strange to explain",
+                                                           seed, {"Brave", "Greedy"}});
+                    state.necropolis.addRecord(DeathRecord{"Tobias Venn", 4, "lost scouting the floor alone", 0,
+                                                           {"Alert"}});
+                }
                 // One unit more than the party takes: the first on the roster stays at home. The
                 // rest join from the last to the first, so a party of two or more is never in the
                 // roster's order. A copy of the wrong units, or in the wrong order, plays differently.
@@ -169,8 +189,12 @@ int main()
                 sortie.seed = static_cast<unsigned int>(seed * 104729 + difficulty * 31 + static_cast<int>(type));
 
                 const int essenceBefore = state.essence;
+                const size_t gravesBefore = state.necropolis.records().size();
+                bool hookUp = false;
+                for (int id : barracks.at(0).getMembersIds())
+                    hookUp = hookUp || !roster.findUnitById(id).getHook().empty();
                 std::cout << "##### " << typeName(type) << " " << percent << "% d" << difficulty << " floor " << floor
-                          << " seed " << sortie.seed << std::endl;
+                          << " seed " << sortie.seed << (remembered ? " remembered" : "") << std::endl;
                 bool cleared = resolveSortie(sortie, barracks.at(0), roster, state, encounters, injuries);
                 std::cout << "--- cleared: " << (cleared ? "yes" : "no") << std::endl;
                 printState(roster, barracks.at(0), state);
@@ -180,7 +204,16 @@ int main()
                 for (const Unit &u : roster.units())
                     injured = injured || !u.getInjuries().empty();
                 if (injured) ++withInjury;
-                if (!state.necropolis.empty()) ++withDeath;
+                const bool died = state.necropolis.records().size() > gravesBefore;
+                if (died) ++withDeath;
+                if (hookUp) ++withHookUp;
+                for (int id : barracks.at(0).getMembersIds())
+                    if (!roster.findUnitById(id).getHook().empty())
+                    {
+                        ++withHookBack;
+                        break;
+                    }
+                if (died && gravesBefore > 0) ++withGraveAdded;
                 // A taken floor pays its own number; on a Retrieve, anything above that is extra.
                 if (cleared && state.essence > essenceBefore + floor) ++withExtra;
                 if (cleared && barracks.at(0).getMembersIds().empty()) ++takenByNobody;
@@ -188,8 +221,11 @@ int main()
 
     std::cerr << cases << " cases: " << withDeath << " with a death, " << withInjury
               << " with a permanent injury, " << withExtra << " with extra essence, " << takenByNobody
-              << " taken with nobody left" << std::endl;
-    if (withDeath == 0 || withInjury == 0 || withExtra == 0 || takenByNobody == 0)
+              << " taken with nobody left; with graves from before, " << withHookUp
+              << " set out with a hook, " << withHookBack << " came back with one, " << withGraveAdded
+              << " added a grave" << std::endl;
+    if (withDeath == 0 || withInjury == 0 || withExtra == 0 || takenByNobody == 0 || withHookUp == 0
+        || withHookBack == 0 || withGraveAdded == 0)
     {
         std::cerr << "FAIL: one of those is 0, so the grid proves nothing about it" << std::endl;
         return 1;

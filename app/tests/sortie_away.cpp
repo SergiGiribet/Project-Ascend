@@ -637,7 +637,7 @@ static void oldSave(const std::vector<Encounter> &encounters, const std::vector<
         check(home(fromFile.roster, fromFile.postings.party(0), fromFile.state)
                   == home(fresh.roster, fresh.postings.party(0), fresh.state),
               "an old sortie that had not entered leaves another world behind");
-        check(toldFile.find("=== Sortie 7: floor 2 ===") != std::string::npos, "the old sortie was not told");
+        check(toldFile.find("=== Sortie 7: A, floor 2 ===") != std::string::npos, "the old sortie was not told");
     }
 }
 

@@ -423,8 +423,8 @@ static bool hurt(size_t index, Sortie &sortie, const std::vector<Injury> &injuri
 
     out << "  " << victim.getName();
     if (!victim.getSkills().empty())
-        out << ", " << traitVoice(victim, sortie.floor) << " as ever, ";
-    out << "is wounded." << std::endl;
+        out << ", " << traitVoice(victim, sortie.floor) << " as ever,";
+    out << " is wounded." << std::endl; // the space belongs to the verb: a unit with no trait needs it too
 
     if (!victim.isAlive())
     {
@@ -508,8 +508,8 @@ void runScoutMission(int scoutId, Postings &postings, Roster &roster, GameState 
     {
         std::cout << scout.getName() << " goes up to floor " << floor
                   << " and does not come back." << std::endl;
-        state.necropolis.addDeath(scout, floor, "lost scouting the floor alone",
-                                  state.incursionCount);
+        // A scout has no sortie of their own: the grave stores 0, and prints no number.
+        state.necropolis.addDeath(scout, floor, "lost scouting the floor alone", 0);
         roster.removeUnitById(scoutId);
         postings.purgeDead(roster);
         return;
@@ -894,10 +894,11 @@ static StepResult stepFloor(Sortie &sortie, const Objective &objective, const st
     }, fs.mission);
 }
 
-// Opens the sortie: seeds its rng, writes the heading to `out` and enters the floor, with the party
-// the sortie carries. The objective is read with at(): launchSortie put it there, and the state is
-// not ours to add to. Before, this was objectiveFor, which only draws when the floor has none -- so
-// for every sortie a launch made, the rolls are the same ones in the same order.
+// Opens the sortie: seeds its rng and enters the floor, with the party the sortie carries. The heading
+// is not written here: returnSortie prints it, ahead of the chronicle. The objective is read with
+// at(): launchSortie put it there, and the state is not ours to add to. Before, this was objectiveFor,
+// which only draws when the floor has none -- so for every sortie a launch made, the rolls are the
+// same ones in the same order.
 // Pre: sortie.fs is empty -- the party has not entered yet -- and the sortie carries its party.
 // Post: sortie.fs holds the floor as enterFloor opened it, and sortie.rng carries on from there.
 //       Entering cannot hurt anyone.
@@ -906,12 +907,6 @@ static void enterSortie(Sortie &sortie, const GameState &state,
 {
     sortie.rng.seed(sortie.seed);
     const Objective &objective = state.floorObjectives.at(sortie.floor);
-
-    out << std::endl;
-    out << "=== Sortie " << sortie.number << ": floor " << sortie.floor
-        << " ===" << std::endl;
-    out << std::endl;
-
     sortie.fs = enterFloor(sortie.floor, objective, sortie.climbers, state, encounters, sortie.rng, out);
 }
 
@@ -947,9 +942,12 @@ StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster,
     return result;
 }
 
-// Everything the sortie brings home lands first, all of it and once, and only then is it told: the
-// chronicle, and after it the record and the closing lines. Nothing is printed and nothing is asked
-// in between, so there is no moment when home knows half.
+// Everything the sortie brings home lands first, all of it and once, and only then is it told, in the
+// order decided on 2026-12-16: a heading that gives nothing away; the chronicle; one line per fallen,
+// in the order they fell, so the player finds each name in the story before the reward; the result,
+// with the record and the essence; and those who came back, or, if nobody did, "No one came back to
+// tell it. The tower remembers.". Nothing is printed, saved or asked in
+// between, so there is no moment when home knows half.
 // What lands: the essence; the graves, in the order they fell, each taking its unit off the roster;
 // the survivors as they came down -- wounds, injuries, traits, experience and level -- over the
 // units that stayed on the roster as they left; the party purged of its dead; and the record.
@@ -957,8 +955,45 @@ StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster,
 // even if it takes the last of them) is still taken -- what happened afterwards is a separate
 // thing. Dying before the floor is done is not that: a Retrieve wiped after the find is lost, not
 // taken.
+// The rule loadGame holds a save to (checkCarriedParty), held here to the sortie about to land: every
+// member of the party is in it exactly once, as a climber or as a fallen, and nobody else is. Checked
+// before anything lands, so a sortie that breaks it leaves home exactly as it was. The same error type
+// as the loader's and disbandParty's: a contract broken by what the caller handed in.
+static void checkCarriesItsParty(const Sortie &sortie, const Team &team)
+{
+    const std::string where = " in sortie " + std::to_string(sortie.number);
+    const std::vector<int> &members = team.getMembersIds();
+    auto times = [&sortie](int id) {
+        return std::count_if(sortie.climbers.begin(), sortie.climbers.end(),
+                             [id](const Unit &u) { return u.getId() == id; })
+               + std::count_if(sortie.fallen.begin(), sortie.fallen.end(),
+                               [id](const Fallen &f) { return f.unitId == id; });
+    };
+    auto isMember = [&members](int id) { return std::find(members.begin(), members.end(), id) != members.end(); };
+
+    for (const Unit &u : sortie.climbers)
+        if (!isMember(u.getId()))
+            throw std::runtime_error("Unit " + std::to_string(u.getId()) + " is not in " + team.getName()
+                                     + where);
+    for (const Fallen &f : sortie.fallen)
+        if (!isMember(f.unitId))
+            throw std::runtime_error("Unit " + std::to_string(f.unitId) + " is not in " + team.getName()
+                                     + where);
+    for (int id : members)
+    {
+        const auto n = times(id);
+        if (n == 0)
+            throw std::runtime_error("Unit " + std::to_string(id) + " of " + team.getName()
+                                     + " is neither alive nor fallen" + where);
+        if (n > 1)
+            throw std::runtime_error("Unit " + std::to_string(id) + " of " + team.getName()
+                                     + " is carried more than once" + where);
+    }
+}
+
 void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster, GameState &state)
 {
+    checkCarriesItsParty(sortie, team);
     state.essence += sortie.essence;
     for (const Fallen &f : sortie.fallen)
     {
@@ -972,8 +1007,18 @@ void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster
     if (cleared && sortie.floor > state.highestFloor)
         state.highestFloor = sortie.floor;
 
+    std::cout << std::endl;
+    std::cout << "=== Sortie " << sortie.number << ": " << team.getName() << ", floor " << sortie.floor
+              << " ===" << std::endl;
+    std::cout << std::endl;
     std::cout << sortie.chronicle;
     std::cout << std::endl;
+    if (!sortie.fallen.empty())
+    {
+        for (const Fallen &f : sortie.fallen)
+            std::cout << f.record.name << "'s name is cut into the Necropolis." << std::endl;
+        std::cout << std::endl;
+    }
     std::cout << (cleared ? "=== Floor taken ===" : "=== Floor held them ===")
               << std::endl;
     std::cout << "Tower record: floor " << state.highestFloor
@@ -984,6 +1029,8 @@ void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster
                   << " the tower will mend them." << std::endl;
         team.printTeam(roster, {}); // they are back: the figures are theirs again
     }
+    else // nobody to list: the tower speaks where the survivors would be (Girquell, 2026-12-18)
+        std::cout << "No one came back to tell it. The tower remembers." << std::endl;
 }
 
 bool resolveSortie(const Sortie &sortie, Team &team, Roster &roster, GameState &state,
@@ -1056,6 +1103,9 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
     sortie.floor        = startFloor;
     sortie.departedAt   = nowSeconds();
     sortie.seed         = static_cast<unsigned int>(rng());
+    // The number is said now, so the player has it to look for in the waiting list, the heading and
+    // the graves (decided 2026-12-16).
+    std::cout << team.getName() << " sets out. Sortie " << sortie.number << "." << std::endl;
     return sortie;
 }
 
@@ -1143,7 +1193,15 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
                                         { return sortie.partyIndex == s.partyIndex;}),
                             state.sorties.end());
         resolveSortie(s, team, roster, state, encounters, injuries);
-        postings.tickCamp(roster, injuries, rng);
+        // The camp's news comes under its own heading, after this return; a quiet tick gets none.
+        const std::vector<std::string> camp = postings.tickCamp(roster, injuries, rng);
+        if (!camp.empty())
+        {
+            std::cout << std::endl;
+            std::cout << "=== Meanwhile, at the training camp ===" << std::endl;
+            for (const std::string &line : camp)
+                std::cout << "  " << line << std::endl;
+        }
 
         std::vector<int> notResting = climbed;
         for (int id : awayUnitIds(state, postings.barracks()))
@@ -1182,8 +1240,9 @@ void printSorties(const GameState &state, const Barracks &barracks)
     long long now = nowSeconds();
     std::cout << std::endl;
     for (const Sortie &s : state.sorties)
-        std::cout << "  " << barracks.at(s.partyIndex).getName() << " is on floor " << s.floor
-                  << ". Expected back " << describeWait(minutesLeft(s, now)) << "." << std::endl;
+        std::cout << "  Sortie " << s.number << ": " << barracks.at(s.partyIndex).getName()
+                  << " went up to floor " << s.floor << ". Expected back " << describeWait(minutesLeft(s, now))
+                  << "." << std::endl;
 }
 
 std::vector<Encounter> loadEncounters(const std::string &path)

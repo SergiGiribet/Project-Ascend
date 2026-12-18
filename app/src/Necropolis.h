@@ -9,7 +9,8 @@
 //   - cause       : short text ("ambushed on floor 4").
 //   - turn        : the number of the sortie it fell on. Not an order: with two parties out, the one
 //                   sent later can be back first. A scout goes up without a sortie of their own and
-//                   gets the number of the last one sent.
+//                   gets 0, which prints no number. A scout's grave from an older save carries the
+//                   number of the last sortie sent, and nothing tells it apart from a party's.
 //   - skills      : traits it had, to generate "marked" successors.
 //
 // Responsibilities:
@@ -20,7 +21,8 @@
 //     scout. Called JUST BEFORE the roster erases the unit (register first, then remove).
 //   - addRecord(record): appends a record made earlier -- by a sortie, on its return, or by the save.
 //   - pickRandom(rng): returns a random record, used by the generator to create hooks (step 6).
-//   - print(): lists the fallen (for the "Visit Necropolis" menu).
+//   - print(): lists the fallen (for the "Visit Necropolis" menu), "(sortie N)" after the floor, or
+//     nothing for a grave with no sortie.
 //
 // Invariant: records are append-only; the Necropolis never shrinks during a session. Their order is the
 // order home learned of the deaths, which is not always the order they happened in.
@@ -76,7 +78,10 @@ class Necropolis {
 
         void print() const;
         // Pre: None
-        // Post: Lists the fallen in the order home learned of them; prints a notice if there are none.
+        // Post: Lists the fallen in the order home learned of them, each grave with the number of the
+        //       sortie it fell on, or none if its turn is 0 (a scout's). If there are none, prints a
+        //       notice that stays true while a party's dead wait up there: it says no name has been
+        //       written, not that nobody has fallen.
 
         const std::vector<DeathRecord> &records() const;
         // Pre: None

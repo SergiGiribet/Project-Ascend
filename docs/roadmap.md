@@ -758,13 +758,26 @@ the fallen until then.
   only, never in a list of parties, for anyone; View the roster and View the parties share one
   Inspect (`inspectUnits`).
   `app/tests/home_text.cpp` checks it at every step of 200 sorties.
+- The return as it is told (built 2026-12-18): everything lands first, then a heading that gives
+  nothing away, `=== Sortie 7: Party 2, floor 4 ===`; the chronicle; one line per fallen, in the
+  order they fell, `Osric's name is cut into the Necropolis.`; the result, with the record and the
+  essence; and those who came back. Nothing is saved or read from the keyboard in between. A
+  scout's grave stores 0 and prints no number, a party's says `(sortie N)`, and the empty
+  Necropolis says "No name has been written here... yet.", which stays true while the dead wait up
+  there. A floor taken with nobody back still brings its essence and the record, as before (the
+  debate's question 4, to be looked at again in 6c-3). `app/tests/return_text.cpp` checks it, and
+  that `returnSortie` refuses (throws, before anything lands) a sortie that does not carry exactly its
+  party. The number is said on setting out, `Party 2 sets out. Sortie 7.`, and in the waiting list,
+  `Sortie 7: Party 1 went up to floor 4. Expected back in about 2 hours.`; the late line ("They
+  should have been back by now.") waits for 6c-3. With nobody back, the return ends with "No one came
+  back to tell it. The tower remembers."; after each return, what the camp has to tell comes under
+  `=== Meanwhile, at the training camp ===`, and a quiet camp prints nothing.
 
-Still to come before 6c-3, from the same debate: the text of the return, saving on every turn of the
-tower menu, and writing the save to a temporary file and
-renaming it. And what 6c-3 and 6c-4 have to keep: the steps are played on `state.sorties`; a finished
-sortie never advances again; many calls to `catchUp` give what one does; the estimate and a scout's
-report are stored when the party leaves; the clock wound forward is handled; rest starts when the
-party is back, not when the player opens the game.
+Still to come before 6c-3, from the same debate: saving on every turn of the tower menu, and writing
+the save to a temporary file and renaming it. And what 6c-3 and 6c-4 have to keep: the steps are
+played on `state.sorties`; a finished sortie never advances again; many calls to `catchUp` give what
+one does; the estimate and a scout's report are stored when the party leaves; the clock wound forward
+is handled; rest starts when the party is back, not when the player opens the game.
 
 ### 2e — Personalities, and the closing measurement
 
