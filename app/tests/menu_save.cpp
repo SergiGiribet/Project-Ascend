@@ -39,7 +39,12 @@
 //                 the timing), and the save on disk is still the start one. Then the folder is moved away
 //                 (never deleted: it waits in blocker/ for the next run) and 2, 4, Rearguard saves
 //                 everything.
-// Every scenario also checks that the keys did what they were meant to, and 1 to 5 that the main menu
+//   7. join    -- 2 (the parties), 1 (assign), 1 (Party 1), 3 (Corvin): Corvin is in Party 1. Nothing is
+//                 counted differently -- the same parties, the same roster -- so a save made only when
+//                 a count changes, or only after forming a party, would miss it.
+//   8. dismiss -- 3 (the camp), 3 (dismiss a trainer), 4 (Dagny): the camp has no trainer, the same
+//                 slots and the same essence; a save made only after buying a slot would miss it.
+// Every scenario also checks that the keys did what they were meant to, and all but 6 that the main menu
 // was shown only once: the save cannot have come from leaving the submenu.
 //
 // If main() went on asking after the input is over (readChoice no longer throwing at the end of the
@@ -129,12 +134,6 @@ static void writeStart()
     saveGame("save.txt", state, roster, barracks, camp);
 }
 
-// The keyboard: hands main() the keys and, the first time it asks for one more, copies save.txt to
-// closed.txt before saying the input is over. A second request past the end means main() did not stop
-// there, and would never stop: the test ends with exit 1.
-//
-// The keys may come in several parts: when one runs out and another follows, `between` is called and
-// the next part is handed out, so a scenario can change the world under main() while it waits for a key.
 // Ends the test at once, from inside a streambuf. An exception must never leave one: the stream would
 // swallow it into badbit, readChoice would read 0, and main() could loop for ever on "Invalid choice"
 // without asking either streambuf for anything that stops it.
@@ -144,6 +143,12 @@ static void writeStart()
     std::exit(1);
 }
 
+// The keyboard: hands main() the keys and, the first time it asks for one more, copies save.txt to
+// closed.txt before saying the input is over. A second request past the end means main() did not stop
+// there, and would never stop: the test ends with exit 1.
+//
+// The keys may come in several parts: when one runs out and another follows, `between` is called and
+// the next part is handed out, so a scenario can change the world under main() while it waits for a key.
 class Keyboard : public std::streambuf
 {
 public:
@@ -470,6 +475,35 @@ static void unsaved()
           "unsaved: once saves work again, the save does not have Edric under Dagny");
 }
 
+// QA's surviving mutants on #17: a submenu that saves only after one kind of action, or only when a count
+// changes. These two actions change no count at all.
+static void join()
+{
+    const std::string out = play({"2\n1\n1\n3\n"});
+    endedIn(out, "join", "=== The Parties ===", 2);
+    check(count(out, "Corvin joins Party 1.") == 1, "join: Corvin did not join Party 1");
+
+    Loaded saved;
+    if (!loadClosed(saved, "join"))
+        return;
+    check(saved.barracks.count() == 1 && saved.barracks.teamOfUnit(3) == 0,
+          "join: the save does not have Corvin in Party 1");
+}
+
+static void dismiss()
+{
+    const std::string out = play({"3\n3\n4\n"});
+    endedIn(out, "dismiss", "=== Training Camp ===", 2);
+    check(count(out, "Which trainer do you want to dismiss?") == 1, "dismiss: the camp did not ask who to dismiss");
+
+    Loaded saved;
+    if (!loadClosed(saved, "dismiss"))
+        return;
+    check(saved.camp.assignments().empty(), "dismiss: the save still has Dagny as a trainer");
+    check(saved.camp.purchasedSlots() == 1 && saved.state.essence == 300,
+          "dismiss: the save's slots or essence changed");
+}
+
 int main()
 {
     // main() reads and writes save.txt where it runs. Under build/ that is a scratch copy; anywhere
@@ -497,6 +531,8 @@ int main()
     slot();
     trainee();
     unsaved();
+    join();
+    dismiss();
 
     std::cout << (failures == 0 ? "PASS" : "FAIL") << std::endl;
     return failures == 0 ? 0 : 1;
