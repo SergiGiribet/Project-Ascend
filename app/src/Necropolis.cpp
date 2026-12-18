@@ -37,7 +37,8 @@ void Necropolis::print() const
 {
     if (records_.empty())
     {
-        std::cout << "The Necropolis is empty. No one has fallen... yet." << std::endl;
+        // True whoever is up there: a party's dead are not here until the party is back.
+        std::cout << "The Necropolis is empty. No name has been written here... yet." << std::endl;
         return;
     }
 
@@ -59,8 +60,10 @@ void Necropolis::print() const
             }
         }
 
-        std::cout << " - fell on floor " << r.floorDied
-                  << " (incursion " << r.turn << "), " << r.cause << "." << std::endl;
+        std::cout << " - fell on floor " << r.floorDied;
+        if (r.turn > 0) // a scout's grave has no sortie to name
+            std::cout << " (sortie " << r.turn << ")";
+        std::cout << ", " << r.cause << "." << std::endl;
     }
 }
 

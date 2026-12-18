@@ -34,9 +34,10 @@ void runScoutMission(int scoutId, Postings &postings, Roster &roster, GameState 
 //       state.floorObjectives, so it is the one that floor will really present. A survivor comes
 //       back wounded (SCOUT_WOUND_MIN..MAX) and their claim is stored in state.floorReports for
 //       that floor. If the risk roll or the wound kills them they bring nothing back -- the death
-//       IS the report -- and they are recorded in state.necropolis, removed from the roster and
-//       purged from every party and from the camp (Postings::purgeDead): a scout is picked from
-//       the whole roster, so they may belong to any party, to the camp, or to neither.
+//       IS the report -- and they are recorded in state.necropolis (with turn 0: a scout has no
+//       sortie of their own, and the grave prints no number), removed from the roster and purged
+//       from every party and from the camp (Postings::purgeDead): a scout is picked from the whole
+//       roster, so they may belong to any party, to the camp, or to neither.
 
 std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roster &roster,
                                    GameState &state, std::mt19937 &rng);
@@ -65,13 +66,13 @@ enum class StepResult {
 
 StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster, const GameState &state,
                          const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries);
-// Pre: `team` must be the party named by sortie.partyIndex, sortie.number must be set (the heading
-//      and the graves carry it), and the floor's objective must already be in
+// Pre: `team` must be the party named by sortie.partyIndex, sortie.number must be set (the graves
+//      carry it), and the floor's objective must already be in
 //      state.floorObjectives (throws std::out_of_range otherwise). The sortie carries its party
 //      exactly when it is on its floor (sortie.fs), as launchSortie makes it and loadGame lets it
 //      through. Calling again after Cleared or Lost is a bug.
 // Post: Does ONE thing per call. If the party has not entered yet (sortie.fs is empty) it enters --
-//       the copy of the party, the heading, the encounter, the trait roll -- and returns Ongoing.
+//       the copy of the party, the encounter, the trait roll -- and returns Ongoing.
 //       Otherwise it plays one step and returns what that step came to.
 //       It changes nothing but `sortie`: `team`, `roster` and `state` are const, and the compiler is
 //       what says so. The copy is taken from them as the party enters (sortie.climbers, in the
@@ -94,7 +95,10 @@ void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster
 //       is inscribed in the Necropolis and taken off the roster; each of sortie.climbers replaces its
 //       unit on the roster as it came down (wounds, injuries, traits, experience, level); the party is
 //       purged of its dead; and state.highestFloor rises if the floor was new and taken. Only then
-//       is it told: sortie.chronicle, then the closing lines. Nothing is printed or read in between.
+//       is it told, in this order: the heading, "=== Sortie N: <party>, floor F ===", which gives
+//       nothing away; sortie.chronicle; "<Name>'s name is cut into the Necropolis." for each of
+//       sortie.fallen, in the order they fell; the result, with the record and the essence; and
+//       those who came back, if anyone did. Nothing is printed, saved or read in between.
 //       By the Pre the sortie carries its party: advanceSortie copies it as they enter.
 //       The sortie is left as it was; dropping it, and the chronicle with it, is the caller's job.
 

@@ -73,9 +73,11 @@ static bool has(const std::string &text, const std::string &what)
     return text.find(what) != std::string::npos;
 }
 
+// The heading the return opens with. Sortie 7 is always party A's and 8 party B's.
 static std::string heading(int number, int floor)
 {
-    return "=== Sortie " + std::to_string(number) + ": floor " + std::to_string(floor) + " ===";
+    return "=== Sortie " + std::to_string(number) + ": " + (number == 7 ? "A" : "B") + ", floor "
+           + std::to_string(floor) + " ===";
 }
 
 // Anselm alone in party 0 and Berta alone in party 1, both on 1 HP: any wound kills. Six sorties

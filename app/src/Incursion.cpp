@@ -508,8 +508,8 @@ void runScoutMission(int scoutId, Postings &postings, Roster &roster, GameState 
     {
         std::cout << scout.getName() << " goes up to floor " << floor
                   << " and does not come back." << std::endl;
-        state.necropolis.addDeath(scout, floor, "lost scouting the floor alone",
-                                  state.incursionCount);
+        // A scout has no sortie of their own: the grave stores 0, and prints no number.
+        state.necropolis.addDeath(scout, floor, "lost scouting the floor alone", 0);
         roster.removeUnitById(scoutId);
         postings.purgeDead(roster);
         return;
@@ -894,10 +894,11 @@ static StepResult stepFloor(Sortie &sortie, const Objective &objective, const st
     }, fs.mission);
 }
 
-// Opens the sortie: seeds its rng, writes the heading to `out` and enters the floor, with the party
-// the sortie carries. The objective is read with at(): launchSortie put it there, and the state is
-// not ours to add to. Before, this was objectiveFor, which only draws when the floor has none -- so
-// for every sortie a launch made, the rolls are the same ones in the same order.
+// Opens the sortie: seeds its rng and enters the floor, with the party the sortie carries. The heading
+// is not written here: returnSortie prints it, ahead of the chronicle. The objective is read with
+// at(): launchSortie put it there, and the state is not ours to add to. Before, this was objectiveFor,
+// which only draws when the floor has none -- so for every sortie a launch made, the rolls are the
+// same ones in the same order.
 // Pre: sortie.fs is empty -- the party has not entered yet -- and the sortie carries its party.
 // Post: sortie.fs holds the floor as enterFloor opened it, and sortie.rng carries on from there.
 //       Entering cannot hurt anyone.
@@ -906,12 +907,6 @@ static void enterSortie(Sortie &sortie, const GameState &state,
 {
     sortie.rng.seed(sortie.seed);
     const Objective &objective = state.floorObjectives.at(sortie.floor);
-
-    out << std::endl;
-    out << "=== Sortie " << sortie.number << ": floor " << sortie.floor
-        << " ===" << std::endl;
-    out << std::endl;
-
     sortie.fs = enterFloor(sortie.floor, objective, sortie.climbers, state, encounters, sortie.rng, out);
 }
 
@@ -947,9 +942,11 @@ StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster,
     return result;
 }
 
-// Everything the sortie brings home lands first, all of it and once, and only then is it told: the
-// chronicle, and after it the record and the closing lines. Nothing is printed and nothing is asked
-// in between, so there is no moment when home knows half.
+// Everything the sortie brings home lands first, all of it and once, and only then is it told, in the
+// order decided on 2026-12-16: a heading that gives nothing away; the chronicle; one line per fallen,
+// in the order they fell, so the player finds each name in the story before the reward; the result,
+// with the record and the essence; and those who came back. Nothing is printed, saved or asked in
+// between, so there is no moment when home knows half.
 // What lands: the essence; the graves, in the order they fell, each taking its unit off the roster;
 // the survivors as they came down -- wounds, injuries, traits, experience and level -- over the
 // units that stayed on the roster as they left; the party purged of its dead; and the record.
@@ -972,8 +969,18 @@ void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster
     if (cleared && sortie.floor > state.highestFloor)
         state.highestFloor = sortie.floor;
 
+    std::cout << std::endl;
+    std::cout << "=== Sortie " << sortie.number << ": " << team.getName() << ", floor " << sortie.floor
+              << " ===" << std::endl;
+    std::cout << std::endl;
     std::cout << sortie.chronicle;
     std::cout << std::endl;
+    if (!sortie.fallen.empty())
+    {
+        for (const Fallen &f : sortie.fallen)
+            std::cout << f.record.name << "'s name is cut into the Necropolis." << std::endl;
+        std::cout << std::endl;
+    }
     std::cout << (cleared ? "=== Floor taken ===" : "=== Floor held them ===")
               << std::endl;
     std::cout << "Tower record: floor " << state.highestFloor
