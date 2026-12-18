@@ -44,6 +44,14 @@
 //                 a count changes, or only after forming a party, would miss it.
 //   8. dismiss -- 3 (the camp), 3 (dismiss a trainer), 4 (Dagny): the camp has no trainer, the same
 //                 slots and the same essence; a save made only after buying a slot would miss it.
+//   9. due     -- the start save with Edric under Dagny and Party 1 sent up floor 1 long ago, so the
+//                 sortie is due the moment the game opens. No key at all: the window is closed at the
+//                 main menu's first prompt. catchUp has already brought them back, ticked the camp
+//                 and rested the bench, and the save on disk must already hold it -- the sortie gone,
+//                 Edric's experience, Corvin rested. The return plays out the same from its seed
+//                 whenever it is played, but the camp's tick draws on the session's rng: closing
+//                 before the save would let the player roll the camp again (decided by Girquell,
+//                 2026-12-18: save right after catchUp).
 // Every scenario also checks that the keys did what they were meant to, and all but 6 that the main menu
 // was shown only once: the save cannot have come from leaving the submenu.
 //
@@ -504,6 +512,43 @@ static void dismiss()
           "dismiss: the save's slots or essence changed");
 }
 
+// The start save, and on top of it: Edric a trainee under Dagny, and Party 1 (Anselm and Brannoc) sent
+// up floor 1 at second 1 of the clock, so it is long due; nothing seen since.
+static void writeDue()
+{
+    GameState state;
+    Roster roster;
+    Barracks barracks;
+    TrainingCamp camp;
+    loadGame("save.txt", state, roster, barracks, camp);
+    camp.assignTrainee(4, 5, roster);
+    state.floorObjectives[1] = Objective{ObjectiveType::Hold, 5, 5};
+    Sortie sortie;
+    sortie.number = ++state.incursionCount;
+    sortie.partyIndex = 0;
+    sortie.floor = 1;
+    sortie.departedAt = 1;
+    sortie.seed = 12345;
+    state.sorties.push_back(sortie);
+    state.lastSeen = 0;
+    saveGame("save.txt", state, roster, barracks, camp);
+}
+
+static void due()
+{
+    const std::string out = play({""}, {}, writeDue);
+    endedIn(out, "due", "=== Sortie 1: Party 1, floor 1 ===", 1);
+
+    Loaded saved;
+    if (!loadClosed(saved, "due"))
+        return;
+    check(saved.state.sorties.empty(), "due: the save still has the sortie out");
+    const Unit &edric = saved.roster.findUnitById(5);
+    check(edric.getLevel() > 1 || edric.getExperience() > 0, "due: the save does not have the camp's tick");
+    check(saved.roster.contains(3) && saved.roster.findUnitById(3).getStats().getHealth() == 100,
+          "due: the save does not have Corvin rested");
+}
+
 int main()
 {
     // main() reads and writes save.txt where it runs. Under build/ that is a scratch copy; anywhere
@@ -533,6 +578,7 @@ int main()
     unsaved();
     join();
     dismiss();
+    due();
 
     std::cout << (failures == 0 ? "PASS" : "FAIL") << std::endl;
     return failures == 0 ? 0 : 1;
