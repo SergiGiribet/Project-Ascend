@@ -52,6 +52,18 @@
 //                 whenever it is played, but the camp's tick draws on the session's rng: closing
 //                 before the save would let the player roll the camp again (decided by Girquell,
 //                 2026-12-18: save right after catchUp).
+//  10. odds    -- 4 (the tower), 2 (send a scout), 3 (Corvin), and the window closed at "Send them up
+//                 to floor 1?". By then the scout's read of the odds is on screen, and it depends on
+//                 floor 1's objective, rolled from the session's rng: the save on disk must already
+//                 have that objective, or closing here and scouting again would roll the floor anew
+//                 (decided by Girquell, 2026-12-18). Its presence is checked, not its value.
+//  11. nobody  -- 4, 2, 99 (nobody has that id): refused, and nothing rolled -- the save has no
+//                 objective for floor 1.
+//  12. kept    -- as 10 on a save where floor 1 was rolled already, and 2 (no) to the question. The
+//                 save made before it (copied to asked.txt while main() waits for the answer) and the
+//                 one when the window is closed back in the tower must both still have floor 1 as it
+//                 was: neither main() nor the mission may roll it again. A roll again could come out
+//                 the same by chance, Retrieve at 7, about 1 in 230: a miss, never a false failure.
 // Every scenario also checks that the keys did what they were meant to, and all but 6 that the main menu
 // was shown only once: the save cannot have come from leaving the submenu.
 //
@@ -549,6 +561,72 @@ static void due()
           "due: the save does not have Corvin rested");
 }
 
+static void odds()
+{
+    const std::string out = play({"4\n2\n3\n"});
+    endedIn(out, "odds", "Send them up to floor 1? [1] Yes  [2] No", 1);
+    check(count(out, "=== The Tower ===") == 1, "odds: the tower submenu came back, so the question was answered");
+
+    Loaded saved;
+    if (!loadClosed(saved, "odds"))
+        return;
+    check(saved.state.floorObjectives.count(1) == 1,
+          "odds: the scout's odds were shown, but the save has no objective for floor 1");
+}
+
+static void nobody()
+{
+    const std::string out = play({"4\n2\n99\n"});
+    endedIn(out, "nobody", "=== The Tower ===", 2);
+    check(count(out, "No one by that id is on the roster.") == 1, "nobody: id 99 was not refused");
+
+    Loaded saved;
+    if (!loadClosed(saved, "nobody"))
+        return;
+    check(saved.state.floorObjectives.empty(), "nobody: a refused scout rolled an objective");
+}
+
+// The start save with floor 1 rolled already, as a scout before would have left it.
+static const Objective KEPT{ObjectiveType::Retrieve, 7, 0};
+
+static void writeKept()
+{
+    GameState state;
+    Roster roster;
+    Barracks barracks;
+    TrainingCamp camp;
+    loadGame("save.txt", state, roster, barracks, camp);
+    state.floorObjectives[1] = KEPT;
+    saveGame("save.txt", state, roster, barracks, camp);
+}
+
+static bool hasKept(const Loaded &saved)
+{
+    const auto found = saved.state.floorObjectives.find(1);
+    return found != saved.state.floorObjectives.end() && found->second.type == KEPT.type
+           && found->second.difficulty == KEPT.difficulty && found->second.rounds == KEPT.rounds;
+}
+
+static void kept()
+{
+    Loaded asked;
+    bool askedLoaded = false;
+    const std::string out = play({"4\n2\n3\n", "2\n"},
+                                 [&] {
+                                     loadGame("save.txt", asked.state, asked.roster, asked.barracks, asked.camp);
+                                     askedLoaded = true;
+                                 },
+                                 writeKept);
+    endedIn(out, "kept", "Send them up to floor 1? [1] Yes  [2] No", 1);
+    check(count(out, "=== The Tower ===") == 2, "kept: the tower submenu did not come back after the no");
+
+    check(askedLoaded && hasKept(asked), "kept: floor 1 was rolled already, and the save at the question has it rolled again");
+    Loaded saved;
+    if (!loadClosed(saved, "kept"))
+        return;
+    check(hasKept(saved), "kept: floor 1 was rolled already, and the save after the no has it rolled again");
+}
+
 int main()
 {
     // main() reads and writes save.txt where it runs. Under build/ that is a scratch copy; anywhere
@@ -579,6 +657,9 @@ int main()
     join();
     dismiss();
     due();
+    odds();
+    nobody();
+    kept();
 
     std::cout << (failures == 0 ? "PASS" : "FAIL") << std::endl;
     return failures == 0 ? 0 : 1;
