@@ -26,7 +26,8 @@
 //   7. save      -- version 4: played and result are kept, and a sortie continues as if never saved.
 //                   A version 4 save refuses a sortie without played or result, with an unknown result,
 //                   with an estimate of 0, or with a count that does not fit its mission (a Hold's
-//                   round, a Retrieve's passes). An older save
+//                   round, a Retrieve's passes), or carrying essence on a floor not taken -- going,
+//                   lost or not entered (QA, #27). An older save
 //                   with a sortie already on its floor refuses (the game never wrote one); one without
 //                   loads, not entered and going.
 #include "Incursion.h"
@@ -508,6 +509,24 @@ static void save()
     refused(replaceFirst(onFloor, "result ongoing\n", "result cleared\n"), "played",
             "a Hold of 3 rounds taken after one");
 
+    // What a sortie carries is paid only as the floor is taken, in the call that takes it (QA, #27):
+    // essence on a floor still going, or lost, is a save no game wrote.
+    refused(replaceFirst(onFloor, "\nessence 0\nmission ", "\nessence 5\nmission "), "essence",
+            "essence on a floor still going");
+    if (s)
+    {
+        const std::string text = down.saveText("down.txt");
+        const std::string lost = replaceFirst(text, "\nresult cleared\n", "\nresult lost\n");
+        const size_t at = lost.find("\nessence ", lost.find("\n[sortie]\n"));
+        const size_t end = at == std::string::npos ? at : lost.find('\n', at + 1);
+        check(at != std::string::npos && lost.substr(at, end - at) != "\nessence 0",
+              "save: the taken floor carries no essence to test with");
+        const std::string unpaid = at == std::string::npos ? lost : lost.substr(0, at) + "\nessence 0" + lost.substr(end);
+        check(outcomeOf(unpaid) == "loaded", "save: the same floor lost, with nothing paid, does not load: "
+                                                 + outcomeOf(unpaid));
+        refused(lost, "essence", "essence on a floor lost");
+    }
+
     // A Retrieve's passes are its played calls but one.
     World search;
     search.state.floorObjectives[1] = Objective{ObjectiveType::Retrieve, 5, 0};
@@ -526,6 +545,8 @@ static void save()
     check(atDoor.find("\nplayed 0\nresult ongoing\n") != std::string::npos, "save: not entered is not played 0");
     refused(replaceFirst(atDoor, "played 0\n", "played 1\n"), "played", "a sortie that has played without a floor");
     refused(replaceFirst(atDoor, "result ongoing\n", "result lost\n"), "played", "a sortie over before it entered");
+    refused(replaceFirst(atDoor, "result ongoing\n", "result ongoing\nessence 5\n"), "essence",
+            "essence on a sortie that has not entered");
 
     // Older: one on its floor refuses, one at the door loads going.
     std::string old = replaceFirst(replaceFirst(onFloor, "version 4\n", "version 3\n"), "played 2\n", "");

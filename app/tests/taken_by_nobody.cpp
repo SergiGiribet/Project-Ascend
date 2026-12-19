@@ -26,6 +26,10 @@
 // held to the same rule once it is loaded and comes home. Its counterpart is retrieve_wipe.cpp: dying
 // BEFORE the floor is done loses it.
 //
+// All of it is played twice: once on a floor above the record, and once on a floor already in it
+// (QA, #27: "Start from floor?" lets the player send them back up one). The record cannot rise
+// there, and that changes nothing else: the essence still stays up there and the line is still said.
+//
 // The setup makes the case common: one unit, far too strong for the floor and on 1 HP, so any
 // incident on the way out kills them. They are Greedy, so a Retrieve stays for more. Somebody else
 // is at home, first on the roster. Every mission must reach the case, and some Retrieve must reach
@@ -69,6 +73,7 @@ int main()
     int withExtra = 0;
     int takenBack = 0;
     int reloaded = 0;
+    for (bool climbed : {false, true})
     for (int t = 0; t < 4; ++t)
     {
         int reached = 0;
@@ -89,7 +94,7 @@ int main()
 
             GameState state;
             state.essence = ESSENCE;
-            state.highestFloor = FLOOR - 1;
+            state.highestFloor = climbed ? FLOOR : FLOOR - 1;
             state.lastSeen = 1000;
             state.incursionCount = 1;
             const bool counted = types[t] == ObjectiveType::Hold || types[t] == ObjectiveType::Rescue;
@@ -113,7 +118,7 @@ int main()
             // there: loaded again, the same sortie must come home under the same rule.
             std::optional<std::string> fromSave;
             int essenceFromSave = -1, recordFromSave = -1;
-            if (cleared && nobody && reached == 0)
+            if (cleared && nobody && reached == 0 && !climbed)
             {
                 GameState waiting = state;
                 waiting.sorties = {sortie};
@@ -190,14 +195,16 @@ int main()
             if (!arrived || !ends || !savedToo)
             {
                 if (wrong == 0)
-                    std::cout << names[t] << " seed " << seed << ": record " << state.highestFloor << " (expected "
+                    std::cout << names[t] << (climbed ? " (climbed)" : "") << " seed " << seed << ": record "
+                              << state.highestFloor << " (expected "
                               << FLOOR << "), essence " << state.essence << " (expected " << ESSENCE
                               << "), closing lines " << (ends ? "right" : "wrong") << ", from the save "
                               << (savedToo ? "the same" : "different") << std::endl;
                 ++wrong;
             }
         }
-        std::cout << names[t] << ": " << reached << " of " << SEEDS << " taken with nobody back" << std::endl;
+        std::cout << names[t] << (climbed ? ", on a floor already climbed" : "") << ": " << reached << " of "
+                  << SEEDS << " taken with nobody back" << std::endl;
         if (reached == 0)
             ++unreached;
     }
