@@ -25,7 +25,8 @@
 //                       its number.
 //   5. old save      -- a save from before sorties had a number gives them the next ones in the order
 //                       of the list, the same ones every time it is loaded, and they survive a save.
-//   6. the camp      -- both back in one catchUp, each return followed by its own tick of the camp.
+//   6. the camp      -- both back in one catchUp, each return followed by its own tick of the camp,
+//                       after the line that says two came back (the run's first call, 6c-3c).
 //                       A tick that tells something ends that return's block, under a blank line and
 //                       "=== Meanwhile, at the training camp ==="; a quiet one (an empty camp, or
 //                       nobody levels up and nothing goes wrong) prints no heading at all.
@@ -370,9 +371,17 @@ static void camp(const std::vector<Encounter> &encounters, const std::vector<Inj
             world.state.sorties.push_back(sortie);
         }
         std::mt19937 rng(seed);
-        const std::string out = listen("", [&] {
+        const std::string said = listen("", [&] {
             catchUp(world.postings, world.roster, world.state, encounters, injuries, rng, nowSeconds);
         });
+        // The run's first call, with two back: the line that says so comes first, then the returns.
+        const std::string away = "\nWhile you were away, 2 sorties came to an end.\n";
+        if (said.compare(0, away.size(), away) != 0)
+        {
+            ++wrong;
+            continue;
+        }
+        const std::string out = said.substr(away.size());
 
         std::vector<size_t> starts;
         for (size_t at = out.find("\n=== Sortie "); at != std::string::npos; at = out.find("\n=== Sortie ", at + 1))

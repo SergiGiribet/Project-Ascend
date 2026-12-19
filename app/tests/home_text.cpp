@@ -163,7 +163,7 @@ struct World
         sortie.number = ++state.incursionCount;
         sortie.partyIndex = party;
         sortie.floor = 3;
-        sortie.leftAt = 0; // a year before the game clock: printSorties says "any time now"
+        sortie.leftAt = 0; // a year before the game clock: printSorties says they are late
         state.clock = 365LL * 24 * 60 * 60;
         sortie.seed = seed;
         state.sorties.push_back(sortie);
@@ -252,9 +252,9 @@ static void checkShape(const World &w, const std::string &screens, const std::st
     const std::vector<std::string> roster = section(screens, "roster");
     const std::vector<std::string> parties = section(screens, "parties");
     // The waiting list: the sortie's number, the party and the floor they went up to, nothing more.
-    check(has(section(screens, "sorties"), "  Sortie 7: Party 1 went up to floor 3. Expected back any time now."),
-          when + ": the waiting list does not read \"Sortie 7: Party 1 went up to floor 3. Expected back any time"
-                 " now.\"");
+    check(has(section(screens, "sorties"), "  Sortie 7: Party 1 went up to floor 3. They should have been back by now."),
+          when + ": the waiting list does not read \"Sortie 7: Party 1 went up to floor 3. They should have been"
+                 " back by now.\"");
     for (int id : w.barracks.at(1).getMembersIds())
     {
         const Unit &u = w.roster.findUnitById(id);
