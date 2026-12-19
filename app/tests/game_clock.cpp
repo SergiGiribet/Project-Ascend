@@ -30,7 +30,7 @@
 //                   it used to be back at once).
 //   3. rescale   -- a sortie out at scale 1 for half an hour of game time is still half an hour in
 //                   when the scale goes to 10; what is left of it goes ten times as fast.
-//   4. choose    -- the variable if it is set, else the save's, else 10; a variable that is not a whole
+//   4. choose    -- the variable if it is set, else the save's, else 1; a variable that is not a whole
 //                   number from 1 to 1000 refuses, as does reading it back from the environment.
 //   5. migrate   -- a version 1 and a version 2 save with a sortie out load at scale 1, with the clock
 //                   at the last computer time they had seen (a departure after lastSeen included), and
@@ -53,7 +53,10 @@
 //   8. this run  -- ASCEND_TIME_SCALE is never saved over a game that exists (Girquell, 2026-12-19). The
 //                   real game, a version 1 save at scale 1, opened with the variable at 50, runs at 50
 //                   and saves 1; loaded again without it, it runs at 1. A new game saves the variable,
-//                   or NEW_GAME_SCALE without one. A bad variable refuses either way.
+//                   or NEW_GAME_SCALE without one, which is 1: without the variable the game runs at
+//                   normal speed, and the playtest's 10 comes only from ASCEND_TIME_SCALE=10 (Girquell,
+//                   2026-12-19). Where a test needs 10 it sets it, never through the default. A bad
+//                   variable refuses either way.
 #include "Incursion.h"
 #include "SaveGame.h"
 #include "Utils.h"
@@ -241,7 +244,7 @@ static void choose()
         int expected; // 0: refused
     };
     const Case cases[] = {
-        {nullptr, std::nullopt, 10}, {nullptr, 1, 1}, {nullptr, 7, 7}, {nullptr, 1000, 1000},
+        {nullptr, std::nullopt, 1}, {nullptr, 1, 1}, {nullptr, 7, 7}, {nullptr, 1000, 1000},
         {"3", std::nullopt, 3}, {"3", 7, 3}, {"1", 1000, 1}, {"1000", 1, 1000}, {"010", 1, 10},
         {"0", 7, 0}, {"1001", 7, 0}, {"-1", 7, 0}, {"", 7, 0}, {"abc", 7, 0}, {"10x", 7, 0},
         {" 10", 7, 0}, {"10 ", 7, 0}, {"+10", 7, 0}, {"99999999999", 7, 0}, {"1e2", 7, 0},
@@ -609,8 +612,18 @@ static void thisRun()
           "this run: a new game with the variable at 50 does not keep 50 as its scale");
     GameState plain;
     applyTimeScale(plain, nullptr, false);
-    check(plain.scale == GameState::NEW_GAME_SCALE && !plain.scaleThisRun,
-          "this run: a new game without the variable does not start at NEW_GAME_SCALE");
+    check(GameState::NEW_GAME_SCALE == 1 && plain.scale == 1 && !plain.scaleThisRun,
+          "this run: a new game without the variable does not start at 1, normal speed: "
+              + std::to_string(plain.scale));
+#ifndef _WIN32
+    // The playtest, as the player starts it: ASCEND_TIME_SCALE=10 in the environment.
+    setenv("ASCEND_TIME_SCALE", "10", 1);
+    GameState playtest;
+    applyTimeScale(playtest, timeScaleVariable(), false);
+    unsetenv("ASCEND_TIME_SCALE");
+    check(playtest.scale == 10, "this run: a new game with ASCEND_TIME_SCALE=10 does not keep 10: "
+                                    + std::to_string(playtest.scale));
+#endif
 
     for (bool returning : {true, false})
     {
