@@ -59,6 +59,10 @@ struct GameState {
                                                 // went by at `scale` (QA, #24) -- and the save keeps
                                                 // `scale` (Girquell, 2026-12-19). Empty when nothing
                                                 // overrides `scale`.
+    bool caughtUpThisRun = false;               // NOT saved. Whether catchUp has run yet in this run of the
+                                                // game: its first call is the one that tells what happened
+                                                // while the game was closed ("While you were away"). A
+                                                // game opened again starts with it false, like any run.
 
     static constexpr int MIN_SCALE = 1;         // A scale outside these refuses to load or to start:
     static constexpr int MAX_SCALE = 1000;      // below 1 time stops or runs back, and far above 1000

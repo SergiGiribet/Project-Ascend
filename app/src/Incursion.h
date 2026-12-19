@@ -118,7 +118,9 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
 // Pre: partyIndex must name a party that exists in the Barracks, and `team` must be that party.
 // Post: Runs the departure dialogue -- refuses an empty party, asks which floor, shows what is
 //       known about it (a forecast if it has been stood on, a scout's account if one was bought,
-//       nothing at all otherwise) and asks for confirmation. Returns the Sortie they left on, or
+//       nothing at all otherwise), says how long they reckon they will be -- "They reckon on being
+//       back in about 3 hours.", the estimate in real time at this run's scale, in the waiting list's
+//       words -- and asks for confirmation. Returns the Sortie they left on, or
 //       std::nullopt if they did not go -- in which case NOTHING has been spent or changed.
 //       `team` and `roster` are const on purpose: deciding to enter cannot hurt anyone, and the
 //       compiler is what says so.
@@ -130,7 +132,8 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
 //       never again: from this line on, the sortie owes nothing to anything that happens at home.
 //       The sortie does not carry the party yet: advanceSortie copies it as they enter.
 //       It stores what the player is to expect, sortie.estimate (estimateMinutes of what
-//       knownObjective says before the floor is rolled), and a copy of
+//       knownObjective says before the floor is rolled) -- the number the line before the question
+//       was said from -- and a copy of
 //       what a scout had said about the floor, sortie.report, if anything (state.floorReports): the
 //       party goes up with what was known as they left, whatever is learned at home after.
 //       The moment they leave is the game clock's, advanced (advanceClock) to realNow() as the player
@@ -211,6 +214,9 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 //       tick has anything to tell, it is told right after that return, under its own heading: a
 //       blank line, "=== Meanwhile, at the training camp ===", and the camp's lines two spaces in.
 //       A tick with nothing to tell prints nothing, heading included.
+//       The first call of a run (state.caughtUpThisRun is false) tells what happened while the game
+//       was closed: if it brings two sorties or more home, a blank line and "While you were away, N
+//       sorties came to an end." come before the first of them. Any call sets caughtUpThisRun.
 //       First the game clock is advanced to realNow() (advanceClock); what is due is then read from
 //       the game clock alone.
 //       When several are back at once they come home in the order of returnAt, not the order they
@@ -222,12 +228,26 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 //       Called on every redraw of the main menu and of the tower submenu, so it must be cheap and
 //       must be safe to call when nothing is due -- which is nearly always.
 
+std::string waitLineOf(int estimate, long long leftAt, long long now, int scale);
+// Pre: scale >= 1.
+// Post: What the waiting list says of a sortie that left at game second `leftAt` expecting `estimate`
+//       game minutes, by the game clock `now`, with the clock running at `scale`. Past the estimate,
+//       strictly (now > leftAt + 60 * estimate), "They should have been back by now."; otherwise
+//       "Expected back <when>.", with the time left in REAL minutes (game seconds left / scale, a part
+//       of a minute counted whole): 10 or less "any time now", 30 or less "within half an hour", 60 or
+//       less "within the hour", under 90 "in about an hour", otherwise "in about N hours", N the hours
+//       rounded to the nearest. Early is not told: a party back early simply comes back.
+//       It takes what the player was told and the clock, and nothing of the sortie: it cannot read
+//       when they will really be back, or what has happened up there, so it cannot give the outcome
+//       away (tests/wait_text, oracle).
+
 void printSorties(const GameState &state, const Barracks &barracks);
 // Pre: Every sortie in state.sorties must name a party that still exists.
 // Post: Prints one line per party currently inside the tower -- the sortie's number, which party,
-//       the floor they went up to, and roughly how long until they are due by their estimate -- never
-//       by when they will really be back, which would give the outcome away: "Sortie 7: Party 1 went
-//       up to floor 4. Expected back in about 2 hours." -- or nothing at all when none are out. "Went
+//       the floor they went up to, and waitLineOf: roughly how long until they are due by their
+//       estimate, at the scale this run goes at, or that they are late -- never by when they will
+//       really be back, which would give the outcome away: "Sortie 7: Party 1 went up to floor 4.
+//       Expected back in about 2 hours." -- or nothing at all when none are out. "Went
 //       up", not "is on": it stays true whatever they are doing up there. This is the only place the
 //       player is told that a sortie exists, so it runs before the menu, every time.
 //       It reads nothing of what has happened up there (fs, chronicle, climbers, fallen, essence):

@@ -570,6 +570,39 @@ int estimateMinutes(const std::optional<Objective> &known)
     return 2 * MARCH_MINUTES + STEP_MINUTES * steps;
 }
 
+// The scale the clock runs at in this run: what turns the game minutes left into the real ones the
+// player will wait.
+static int scaleNow(const GameState &state)
+{
+    return state.scaleThisRun.value_or(state.scale);
+}
+
+// Deliberately vague, and in REAL minutes: nobody up there is checking a watch, and the player waits in
+// real time whatever the scale. A part of a minute counts as a whole one, so "any time now" is never
+// said with more than ten minutes to go.
+static std::string waitPhrase(long long gameSecondsLeft, int scale)
+{
+    const long long perMinute = 60LL * scale;
+    const long long minutes = (gameSecondsLeft + perMinute - 1) / perMinute;
+    if (minutes <= 10)
+        return "any time now";
+    if (minutes <= 30)
+        return "within half an hour";
+    if (minutes <= 60)
+        return "within the hour";
+    if (minutes < 90)
+        return "in about an hour";
+    return "in about " + std::to_string((minutes + 30) / 60) + " hours";
+}
+
+std::string waitLineOf(int estimate, long long leftAt, long long now, int scale)
+{
+    const long long due = leftAt + 60LL * estimate;
+    if (now > due)
+        return "They should have been back by now.";
+    return "Expected back " + waitPhrase(due - now, scale) + ".";
+}
+
 // When the next call of advanceSortie is owed, in GAME seconds: entering (call 0) when the march up is
 // over, and each step STEP_MINUTES after the one before it.
 static long long nextCallAt(const Sortie &sortie)
@@ -1161,6 +1194,7 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
     // What the player knows of the floor, read before the floor's own objective can be rolled: the
     // estimate comes from this and nothing else.
     const std::optional<Objective> known = knownObjective(startFloor, state);
+    const int estimate = estimateMinutes(known);
     Objective objective = objectiveFor(startFloor, state, rng);
 
     auto scouted = state.floorReports.find(startFloor);
@@ -1181,6 +1215,9 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
                   << ". What waits there is a guess." << std::endl;
     }
 
+    // What they reckon as they go is what the waiting list will count down from: the same number,
+    // kept on the sortie.
+    std::cout << "They reckon on being back " << waitPhrase(60LL * estimate, scaleNow(state)) << "." << std::endl;
     std::cout << "Send them in? [1] Yes  [2] Hold back" << std::endl;
     if (readChoice() != 1)
     {
@@ -1197,7 +1234,7 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
     sortie.partyIndex   = partyIndex;
     sortie.floor        = startFloor;
     sortie.leftAt       = state.clock;
-    sortie.estimate     = estimateMinutes(known);
+    sortie.estimate     = estimate;
     if (scouted != state.floorReports.end())
         sortie.report   = scouted->second;
     sortie.seed         = static_cast<unsigned int>(rng());
@@ -1289,6 +1326,15 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
                         return a.number < b.number; // back at the same moment: whoever left first
                     });
 
+    // The run's first look at the tower tells what happened while the game was closed: if that is more
+    // than one return, it says so before the first, so a wall of them does not come unannounced.
+    if (!state.caughtUpThisRun && back.size() >= 2)
+    {
+        std::cout << std::endl;
+        std::cout << "While you were away, " << back.size() << " sorties came to an end." << std::endl;
+    }
+    state.caughtUpThisRun = true;
+
     for (const Sortie &s : back)
     {
         Team &team = postings.party(s.partyIndex);
@@ -1315,28 +1361,6 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
     }
 }
 
-// How much of a sortie is still ahead of them by what the player was told to expect, in GAME minutes,
-// by the game clock `now`. The estimate and not returnAt: the waiting list must not know when they
-// will really be back.
-static int minutesLeft(const Sortie &sortie, long long now)
-{
-    long long elapsed = (now - sortie.leftAt) / 60;
-    int left = sortie.estimate - static_cast<int>(elapsed);
-    return left > 0 ? left : 0;
-}
-
-// Deliberately vague. The design asks for an estimate and not a timer -- nobody up there is
-// checking a watch -- and in 6c the true length of a sortie stops being knowable in advance at
-// all. Saying it roughly now means the words will not have to change when it becomes a guess.
-static std::string describeWait(int minutes)
-{
-    if (minutes <= 20)
-        return "any time now";
-    if (minutes < 90)
-        return "within the hour";
-    return "in about " + std::to_string((minutes + 30) / 60) + " hours";
-}
-
 void printSorties(const GameState &state, const Barracks &barracks)
 {
     if (state.sorties.empty())
@@ -1345,8 +1369,8 @@ void printSorties(const GameState &state, const Barracks &barracks)
     std::cout << std::endl;
     for (const Sortie &s : state.sorties)
         std::cout << "  Sortie " << s.number << ": " << barracks.at(s.partyIndex).getName()
-                  << " went up to floor " << s.floor << ". Expected back " << describeWait(minutesLeft(s, state.clock))
-                  << "." << std::endl;
+                  << " went up to floor " << s.floor << ". "
+                  << waitLineOf(s.estimate, s.leftAt, state.clock, scaleNow(state)) << std::endl;
 }
 
 std::vector<Encounter> loadEncounters(const std::string &path)
