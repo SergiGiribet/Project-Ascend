@@ -81,7 +81,9 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
 //       what the player was shown is what they will face. The seed is drawn from `rng` here and
 //       never again: from this line on, the sortie owes nothing to anything that happens at home.
 //       The sortie does not carry the party yet: advanceSortie copies it as they enter.
-//       It stores what the player is to expect, sortie.estimate (sortieMinutes for now).
+//       It stores what the player is to expect, sortie.estimate (sortieMinutes for now), and a copy of
+//       what a scout had said about the floor, sortie.report, if anything (state.floorReports): the
+//       party goes up with what was known as they left, whatever is learned at home after.
 //       The moment they leave is the game clock's, advanced (advanceClock) to realNow() as the player
 //       says yes, and not before: the dialogue can take as long as the player likes.
 

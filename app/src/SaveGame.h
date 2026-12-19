@@ -88,7 +88,11 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 //       the scale is below GameState::MIN_SCALE or above MAX_SCALE, the clock is below 0, or a sortie
 //       left before 0 or after the clock. Every sortie in a version 3 save has its estimate, not
 //       negative, or loading throws std::runtime_error; one from an older save is refused
-//       with one, and gets sortieMinutes. The scale loaded is the save's; ASCEND_TIME_SCALE is
+//       with one, and gets sortieMinutes.
+//       A [scoutreport] block after a [sortie] is what the scout had said as that sortie left; one
+//       before any [sortie] throws std::runtime_error, and so do two for one sortie and one in a
+//       save older than version 3. A sortie from such a save gets the [report] of its floor, if
+//       there is one. The scale loaded is the save's; ASCEND_TIME_SCALE is
 //       main's business (chooseTimeScale), not this function's. Parties are
 //       written after the units they hold, and so is the training camp, so that every member
 //       already exists on the roster by the time something asks for it.

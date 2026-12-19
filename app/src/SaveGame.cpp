@@ -15,8 +15,8 @@
 // version 1 -- every save the game ever wrote starts with "version 1" -- and they still load without
 // it, as they always have: for those, a file that stops between two blocks cannot be told apart from
 // one that is whole. Version 3 (6c-3a) adds the game clock: "clock" and "scale" at the top, and a
-// sortie's "departed" is the game clock's from then on, no longer the computer's; and each sortie's
-// "estimate", in game minutes.
+// sortie's "departed" is the game clock's from then on, no longer the computer's; each sortie's
+// "estimate", in game minutes; and a [scoutreport] block after a sortie that left with a scout's word.
 static const int SAVE_VERSION = 3;
 static const std::string END_MARKER = "[end]";
 
@@ -90,6 +90,21 @@ static void writeUnit(std::ofstream &out, const Unit &u)
         out << "injury " << inj.name << "," << inj.strPenalty << "," << inj.conPenalty << "\n";
 }
 
+// The fields of one scout's report, with the same rule as writeUnit: a [report] says first which floor
+// it is about, a [scoutreport] belongs to the sortie before it.
+static void writeReport(std::ofstream &out, const Report &r)
+{
+    if (!r.scout.empty())
+        out << "scout " << r.scout << "\n";
+    out << "scoutId " << r.scoutId << "\n";
+    out << "sawObjective " << (r.sawObjective ? 1 : 0) << "\n";
+    out << "sawDanger " << (r.sawDanger ? 1 : 0) << "\n";
+    out << "bias " << r.bias << "\n";
+    out << "claimedType " << static_cast<int>(r.claimed.type) << "\n";
+    out << "claimedDifficulty " << r.claimed.difficulty << "\n";
+    out << "claimedRounds " << r.claimed.rounds << "\n";
+}
+
 // The fields of one death, with the same rule as writeUnit.
 static void writeDeath(std::ofstream &out, const DeathRecord &d)
 {
@@ -145,15 +160,7 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
     {
         out << "\n[report]\n";
         out << "n " << n << "\n";
-        if (!r.scout.empty())
-            out << "scout " << r.scout << "\n";
-        out << "scoutId " << r.scoutId << "\n";
-        out << "sawObjective " << (r.sawObjective ? 1 : 0) << "\n";
-        out << "sawDanger " << (r.sawDanger ? 1 : 0) << "\n";
-        out << "bias " << r.bias << "\n";
-        out << "claimedType " << static_cast<int>(r.claimed.type) << "\n";
-        out << "claimedDifficulty " << r.claimed.difficulty << "\n";
-        out << "claimedRounds " << r.claimed.rounds << "\n";
+        writeReport(out, r);
     }
 
 
@@ -250,6 +257,14 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
             if (!textLine.empty())
                 out << " " << textLine;
             out << "\n";
+        }
+
+        // What the scout had said as they left, if anyone had: after the sortie's own lines and before
+        // the party it carries, so that it is read into the right sortie as the [climber]s are.
+        if (s.report)
+        {
+            out << "\n[scoutreport]\n";
+            writeReport(out, *s.report);
         }
 
         for (const Unit &u : s.climbers)
@@ -711,6 +726,14 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
         }
         else if (section == "report")
             state.floorReports[onReport.n] = buildReport(onReport);
+        else if (section == "scoutreport")
+        {
+            Sortie &sortie = lastSortie();
+            if (sortie.report)
+                throw std::runtime_error("Save file has two [scoutreport] blocks for sortie "
+                                         + std::to_string(sortie.number));
+            sortie.report = buildReport(onReport);
+        }
         section.clear();
     };
 
@@ -831,6 +854,17 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
         {
             closeSection();
             section = "report";
+            onReport = PendingReport();
+            continue;
+        }
+
+        if (line == "[scoutreport]")
+        {
+            if (version < 3)
+                throw std::runtime_error("Save file is version " + std::to_string(version)
+                                         + " and has a [scoutreport] block");
+            closeSection();
+            section = "scoutreport";
             onReport = PendingReport();
             continue;
         }
@@ -1004,9 +1038,9 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             continue;
         }
 
-        if (section == "report")
+        if (section == "report" || section == "scoutreport")
         {
-            if (key == "n")                        onReport.n = std::stoi(value);
+            if (key == "n" && section == "report") onReport.n = std::stoi(value);
             else if (key == "scout")               onReport.scout = value;
             else if (key == "scoutId")             onReport.scoutId = std::stoi(value);
             else if (key == "sawObjective")        onReport.sawObjective = (std::stoi(value) != 0);
@@ -1045,6 +1079,15 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 
     checkClock(version, hasClock, hasScale, state);
     checkEstimates(version, hasEstimate, state.sorties);
+    // Sorties from before the report was copied as they left: they get the floor's report as it is now,
+    // which is what entering would have read before.
+    if (version < 3)
+        for (Sortie &s : state.sorties)
+        {
+            auto report = state.floorReports.find(s.floor);
+            if (report != state.floorReports.end())
+                s.report = report->second;
+        }
     checkOneSortiePerParty(state.sorties);
     for (const Sortie &s : state.sorties)
         checkCarriedParty(s, roster, barracks);

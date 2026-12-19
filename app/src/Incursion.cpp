@@ -590,9 +590,10 @@ static bool clearFloor(Sortie &sortie, const std::vector<Injury> &injuries, std:
 // returns the FloorState the steps will carry from there. It only reads the party -- nothing on
 // the way in can hurt anyone; that starts with the first step. These are the floor's first rolls
 // and their order (encounter, coin, actor) is fixed: move one and every sortie after it plays
-// differently.
+// differently. The scout's claim the floor is held against is the one the party left with
+// (Sortie::report), not what home has heard since.
 static FloorState enterFloor(int floor, const Objective &objective, const Party &party,
-                             const GameState &state, const std::vector<Encounter> &encounters,
+                             const std::optional<Report> &report, const std::vector<Encounter> &encounters,
                              std::mt19937 &rng, std::ostream &out)
 {
     int fit = teamFit(party, objective.type);
@@ -605,9 +606,8 @@ static FloorState enterFloor(int floor, const Objective &objective, const Party 
     out << "Objective: " << describeObjective(objective) << std::endl;
     out << "  " << describeFit(fit) << std::endl;
 
-    auto rep = state.floorReports.find(floor);
-    if (rep != state.floorReports.end() && rep->second.sawObjective && rep->second.claimed.type != objective.type)
-        out << "  " << describeMisreport(rep->second) << std::endl;
+    if (report && report->sawObjective && report->claimed.type != objective.type)
+        out << "  " << describeMisreport(*report) << std::endl;
 
     std::vector<std::pair<const Unit *, const TraitEvent *>> candidates;
     for (const Unit &u : party)
@@ -907,7 +907,7 @@ static void enterSortie(Sortie &sortie, const GameState &state,
 {
     sortie.rng.seed(sortie.seed);
     const Objective &objective = state.floorObjectives.at(sortie.floor);
-    sortie.fs = enterFloor(sortie.floor, objective, sortie.climbers, state, encounters, sortie.rng, out);
+    sortie.fs = enterFloor(sortie.floor, objective, sortie.climbers, sortie.report, encounters, sortie.rng, out);
 }
 
 // Plays ONE step of a sortie already on its floor.
@@ -1115,6 +1115,8 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
     sortie.floor        = startFloor;
     sortie.leftAt       = state.clock;
     sortie.estimate     = sortieMinutes(startFloor);
+    if (scouted != state.floorReports.end())
+        sortie.report   = scouted->second;
     sortie.seed         = static_cast<unsigned int>(rng());
     // The number is said now, so the player has it to look for in the waiting list, the heading and
     // the graves (decided 2026-12-16).
