@@ -1,6 +1,8 @@
 #ifndef UTILS_H
 #define UTILS_H
 
+#include <functional>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -49,22 +51,28 @@ long long nowSeconds();
 // Post: Returns the number of seconds since the Unix epoch, read from the system clock -- the
 //       wall clock, not a monotonic one, because a sortie has to be able to say "they left at
 //       16:00" and still mean it tomorrow, with the game closed. The cost is that the player can
-//       move it: departures are compared against the last seen time so the clock cannot be wound
-//       BACK, and winding it forward while the game is closed is not preventable and is accepted.
+//       move it: the game never reads it directly for a time in the tower, but turns how far it has
+//       moved FORWARD into game time (advanceClock), so winding it back moves nothing, and winding it
+//       forward while the game is closed is not preventable and is accepted.
 
-int timeScale();
-// Pre: None
-// Post: Returns how many times faster than real life the game runs; never less than 1. Read once,
-//       on the first call, from the environment variable ASCEND_TIME_SCALE and cached for the rest
-//       of the process. This is not a debug convenience: at scale 1 a sortie takes real hours, so
-//       without it neither the bench nor the autoplay bot could take a single sample.
+// Where the real time comes from. The game passes nowSeconds; a test passes its own, so that it does
+// not have to wait for the computer's clock or change it.
+using RealClock = std::function<long long()>;
 
-long long realSeconds(int gameMinutes);
+const char *timeScaleVariable();
 // Pre: None
-// Post: Converts a span of GAME time into the real seconds it takes at the current scale. The
-//       whole game reasons in game minutes -- a march is 15 per floor, a step 20 to 40 -- and this
-//       is the only place that knows what a real second is. Truncates: at a high scale, anything
-//       shorter than one game hour lands on zero and resolves at once.
+// Post: Returns the environment variable ASCEND_TIME_SCALE, or nullptr if it is not set. Read every
+//       time it is called: the game calls it once, as it starts.
+
+int chooseTimeScale(const char *variable, std::optional<int> saved);
+// Pre: saved, if it has a value, is between GameState::MIN_SCALE and MAX_SCALE (loadGame refuses a
+//      save whose scale is not).
+// Post: Returns the scale the game runs at: the variable if it is set, whatever the save says; if it
+//       is not, the saved one (a game that goes on); and with neither, GameState::NEW_GAME_SCALE (a
+//       new game). A variable that is set has to be a whole number between MIN_SCALE and MAX_SCALE,
+//       written as nothing else, or this throws std::runtime_error naming it: the game does not
+//       start at a scale nobody asked for. At scale 1 a sortie takes real hours; the scale is what
+//       lets a test, a bot or a playtest take a sample at all.
 
 std::tm localTime(std::time_t t);
 // Pre: None

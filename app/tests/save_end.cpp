@@ -14,14 +14,14 @@
 // word: whatever came after the cut was gone. Since #18 the game no longer writes such a file itself,
 // but a power cut, a sync tool, a hand edit or the disk still can.
 //
-// The rule: the save is version 2 and its last line is "[end]". A version 2 save without it refuses to
-// load, and so does a file with no version line at all -- an empty one included, since every save the
-// game ever wrote starts with one. A save from before the marker (version 1) carries none and still
-// loads as it always has. A file that does not exist is still a first run; one that exists and cannot
+// The rule: the save is version 2 or later (3 since the game clock, 6c-3a) and its last line is "[end]".
+// A version 2 or 3 save without it refuses to load, and so does a file with no version line at all -- an
+// empty one included, since every save the game ever wrote starts with one. A save from before the
+// marker (version 1) carries none and still loads as it always has. A file that does not exist is still a first run; one that exists and cannot
 // be read refuses to load.
 //
 // Scenarios:
-//   1. complete  -- a save written now loads, says version 2 first and "[end]" last, and loaded and
+//   1. complete  -- a save written now loads, says version 3 first and "[end]" last, and loaded and
 //                   saved again comes back byte for byte.
 //   2. cut       -- that save cut short at every byte before its "[end]" line is whole refuses to load;
 //                   cut between two blocks, it says the end marker is missing.
@@ -31,12 +31,12 @@
 //                   waiting to enter.
 //   5. strict    -- the marker means the end: a line after it refuses to load; so does a version 1 save
 //                   that carries one, a version the game never wrote, and a first line that is not the
-//                   version. A version line is "version 1" or "version 2" and nothing else: "version
-//                   2abc" and "version x" are refused with a runtime_error that names them. An "[end]"
+//                   version. A version line is "version 1", "version 2" or "version 3" and nothing else:
+//                   "version 3abc" and "version x" are refused with a runtime_error that names them. An "[end]"
 //                   line with spaces around it is refused too -- the game never writes one -- and the
 //                   error says the marker is malformed, not that it is missing.
 //   6. bom       -- a save that starts with a UTF-8 byte order mark, as a Windows editor may write it,
-//                   loads like the same save without one, version 1 or version 2: version 1 saves with
+//                   loads like the same save without one, version 1 or version 3: version 1 saves with
 //                   one always did (QA, PR #21).
 //   7. unreadable -- only a save that does not exist is a first run. One that exists and cannot be
 //                   read -- no read permission, a folder by that name, a folder that cannot be looked
@@ -45,7 +45,7 @@
 //                   real game at the first menu (QA, PR #21). The permission cases are skipped where
 //                   taking the permission away does not stop a read (root, or Windows).
 //   8. crlf      -- a save with CRLF line endings, as one written on Windows and copied to Linux, loads
-//                   like the same save with LF, version 1 or version 2; before, on Linux, it was refused
+//                   like the same save with LF, version 1 or version 3; before, on Linux, it was refused
 //                   ("unknown version: 1\r"), and before #21 it loaded empty. Only the "\r" at the end
 //                   of a line goes: a marker with spaces, a strange version or a cut still refuse.
 #include "SaveGame.h"
@@ -137,6 +137,7 @@ static std::string completeSave()
     TrainingCamp camp;
     state.essence = 17;
     state.lastSeen = 5000;
+    state.clock = 5000;
     state.highestFloor = 3;
     state.incursionCount = 4;
     for (int id = 1; id <= 5; ++id)
@@ -168,7 +169,7 @@ static std::string completeSave()
     sortie.number = 4;
     sortie.partyIndex = first;
     sortie.floor = 1;
-    sortie.departedAt = 4900;
+    sortie.leftAt = 4900;
     sortie.seed = 77;
     state.sorties.push_back(sortie);
 
@@ -179,7 +180,7 @@ static std::string completeSave()
 
 static void complete(const std::string &save)
 {
-    check(save.rfind("version 2\n", 0) == 0, "complete: the save does not start with \"version 2\"");
+    check(save.rfind("version 3\n", 0) == 0, "complete: the save does not start with \"version 3\"");
     check(save.size() >= END_LINE.size() && save.compare(save.size() - END_LINE.size(), END_LINE.size(), END_LINE) == 0,
           "complete: the save does not end with \"[end]\" on a line of its own");
 
@@ -381,10 +382,10 @@ static void old()
                   && real.state.floorObjectives.count(1) == 1,
               "old: the real save of a version 1 game loads, but not as it was written");
 
-        // Saved again, it is a version 2 save, and that loads too.
+        // Saved again, it is a version 3 save, and that loads too.
         saveGame(DIR + "upgraded.txt", real.state, real.roster, real.barracks, real.camp);
         const std::string upgraded = readAll(DIR + "upgraded.txt");
-        check(upgraded.rfind("version 2\n", 0) == 0, "old: saved again, it does not say version 2");
+        check(upgraded.rfind("version 3\n", 0) == 0, "old: saved again, it does not say version 3");
         check(outcomeOf(upgraded) == "loaded", "old: saved again, it does not load: " + outcomeOf(upgraded));
     }
 
@@ -415,15 +416,15 @@ static void strict(const std::string &save)
     check(outcomeOf(oldWithEnd) == "runtime_error: Save file is version 1 and has an end marker",
           "strict: a version 1 save with an end marker gives \"" + outcomeOf(oldWithEnd) + "\"");
 
-    for (const std::string version : {"0", "3", "-1"})
+    for (const std::string version : {"0", "4", "-1"})
     {
-        const std::string text = replaceFirst(save, "version 2\n", "version " + version + "\n");
+        const std::string text = replaceFirst(save, "version 3\n", "version " + version + "\n");
         check(outcomeOf(text) == "runtime_error: Save file has an unknown version: " + version,
               "strict: version " + version + " gives \"" + outcomeOf(text) + "\"");
     }
-    for (const std::string version : {"x", "99999999999", "2abc", "2 ", ""})
+    for (const std::string version : {"x", "99999999999", "3abc", "3 ", ""})
     {
-        const std::string text = replaceFirst(save, "version 2\n", "version " + version + "\n");
+        const std::string text = replaceFirst(save, "version 3\n", "version " + version + "\n");
         check(outcomeOf(text) == "runtime_error: Save file has an unknown version: " + version,
               "strict: \"version " + version + "\" gives \"" + outcomeOf(text) + "\"");
     }
@@ -439,10 +440,10 @@ static void strict(const std::string &save)
     const std::string crMarker = replaceFirst(save, "\n[end]\n", "\n[end]\r\n");
     check(outcomeOf(crMarker) == "loaded", "strict: the marker \"[end]\\r\" gives \"" + outcomeOf(crMarker) + "\"");
 
-    const std::string noVersion = replaceFirst(save, "version 2\n", "");
+    const std::string noVersion = replaceFirst(save, "version 3\n", "");
     check(outcomeOf(noVersion) == "runtime_error: Save file does not start with its version: essence 17",
           "strict: a save without its version line gives \"" + outcomeOf(noVersion) + "\"");
-    const std::string late = replaceFirst(noVersion, "essence 17\n", "essence 17\nversion 2\n");
+    const std::string late = replaceFirst(noVersion, "essence 17\n", "essence 17\nversion 3\n");
     check(outcomeOf(late) == "runtime_error: Save file does not start with its version: essence 17",
           "strict: a version line that is not the first gives \"" + outcomeOf(late) + "\"");
 }
@@ -461,18 +462,18 @@ static void bom(const std::string &save)
 
     Loaded now;
     loadText(BOM + save, now);
-    check(now.outcome == "loaded", "bom: a version 2 save with a byte order mark does not load: " + now.outcome);
+    check(now.outcome == "loaded", "bom: a version 3 save with a byte order mark does not load: " + now.outcome);
     if (now.outcome == "loaded")
     {
         saveGame(DIR + "bom_again.txt", now.state, now.roster, now.barracks, now.camp);
         check(readAll(DIR + "bom_again.txt") == save,
-              "bom: a version 2 save with a byte order mark, saved again, is not the save without it");
+              "bom: a version 3 save with a byte order mark, saved again, is not the save without it");
     }
 
     check(outcomeOf(BOM) == "runtime_error: Save file is empty",
           "bom: a byte order mark alone gives \"" + outcomeOf(BOM) + "\"");
     check(outcomeOf(BOM + save.substr(0, save.size() - END_LINE.size())) == "runtime_error: Save file ends before its end marker",
-          "bom: a version 2 save with a byte order mark and no marker does not say the marker is missing");
+          "bom: a version 3 save with a byte order mark and no marker does not say the marker is missing");
 }
 
 // Takes every permission off a path and gives back the ones it had when it goes out of scope, so that a
@@ -622,28 +623,28 @@ static void crlf(const std::string &save)
 
     Loaded now;
     loadText(toCrlf(save), now);
-    check(now.outcome == "loaded", "crlf: a version 2 save with CRLF does not load: " + now.outcome);
+    check(now.outcome == "loaded", "crlf: a version 3 save with CRLF does not load: " + now.outcome);
     if (now.outcome == "loaded")
         check(savedAgain(now, "crlf_now.txt") == save,
-              "crlf: a version 2 save with CRLF, saved again, is not the save with LF");
+              "crlf: a version 3 save with CRLF, saved again, is not the save with LF");
 
     Loaded both;
     loadText(BOM + toCrlf(save), both);
-    check(both.outcome == "loaded", "crlf: a version 2 save with a byte order mark and CRLF does not load: " + both.outcome);
+    check(both.outcome == "loaded", "crlf: a version 3 save with a byte order mark and CRLF does not load: " + both.outcome);
 
     // Only the "\r" goes: whatever was refused with LF is refused with CRLF, for the same reason.
     const std::string noEnd = toCrlf(save.substr(0, save.size() - END_LINE.size() + 1));
     check(outcomeOf(noEnd) == "runtime_error: Save file ends before its end marker",
-          "crlf: a version 2 save with CRLF and no marker gives \"" + outcomeOf(noEnd) + "\"");
+          "crlf: a version 3 save with CRLF and no marker gives \"" + outcomeOf(noEnd) + "\"");
     for (const std::string marker : {"[end] ", " [end]", "[end]\t", "[end]\r"})
     {
         const std::string text = toCrlf(replaceFirst(save, "\n[end]\n", "\n" + marker + "\n"));
         check(outcomeOf(text) == "runtime_error: Save file has a malformed end marker: \"" + marker + "\"",
               "crlf: the marker \"" + marker + "\" with CRLF gives \"" + outcomeOf(text) + "\"");
     }
-    for (const std::string version : {"3", "2abc", "2 "})
+    for (const std::string version : {"4", "3abc", "3 "})
     {
-        const std::string text = toCrlf(replaceFirst(save, "version 2\n", "version " + version + "\n"));
+        const std::string text = toCrlf(replaceFirst(save, "version 3\n", "version " + version + "\n"));
         check(outcomeOf(text) == "runtime_error: Save file has an unknown version: " + version,
               "crlf: \"version " + version + "\" with CRLF gives \"" + outcomeOf(text) + "\"");
     }

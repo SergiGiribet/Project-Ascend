@@ -153,7 +153,7 @@ static void catchUpAndSave(Postings &postings, Roster &roster, GameState &state,
                            const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries,
                            std::mt19937 &rng, SaveWarning &saveWarning)
 {
-    catchUp(postings, roster, state, encounters, injuries, rng);
+    catchUp(postings, roster, state, encounters, injuries, rng, nowSeconds);
     saveOrWarn("save.txt", state, roster, postings.barracks(), postings.camp(), saveWarning);
 }
 
@@ -163,6 +163,14 @@ static Postings loadPostings(GameState &state, Roster &roster, bool &returning,
     Barracks barracks;
     TrainingCamp camp;
     returning = loadGame("save.txt", state, roster, barracks, camp);
+    // The scale: ASCEND_TIME_SCALE if it is set, otherwise the save's, and for a new game the
+    // playtest's. A bad one stops the game here, like a bad save.
+    state.scale = chooseTimeScale(timeScaleVariable(),
+                                  returning ? std::optional<int>(state.scale) : std::nullopt);
+    // A new game's clock starts at 0, now: without this the first look at the clock would count every
+    // second since 1970 as game time gone by.
+    if (!returning)
+        state.lastSeen = nowSeconds();
     Postings postings = Postings::fromSave(std::move(barracks), std::move(camp),
         state, moved);
     if (postings.barracks().count() == 0)
@@ -548,7 +556,7 @@ int main()
                             std::cout << postings.barracks().at(partyIndex).getName() << " is already in the tower." << std::endl;
                             break;
                         }
-                        std::optional<Sortie> sortie = launchSortie(partyIndex, postings.barracks().at(partyIndex), roster, state, rng);
+                        std::optional<Sortie> sortie = launchSortie(partyIndex, postings.barracks().at(partyIndex), roster, state, rng, nowSeconds);
                         if (sortie)
                             state.sorties.push_back(*sortie);
                         break;

@@ -522,7 +522,7 @@ void runScoutMission(int scoutId, Postings &postings, Roster &roster, GameState 
 
 // 6a placeholder: the march up and back, plus a flat hour on the floor. In 6c the flat hour is
 // replaced by what the resolution actually costs, and this function goes away.
-static int sortieMinutes(int floor)
+int sortieMinutes(int floor)
 {
     return 2 * MARCH_PER_FLOOR * floor + 60;
 }
@@ -535,10 +535,10 @@ static int sortieLength(const Sortie &sortie)
     return sortieMinutes(sortie.floor);
 }
 
-// The moment the party is back, in REAL seconds -- the same clock as departedAt and nowSeconds().
+// The moment the party is back, in GAME seconds -- the same clock as leftAt and GameState::clock.
 static long long dueAt(const Sortie &sortie)
 {
-    return sortie.departedAt + realSeconds(sortieLength(sortie));
+    return sortie.leftAt + 60LL * sortieLength(sortie);
 }
 
 // A cleared floor still lets the tower take its cut. This used to live inside the "advances with
@@ -590,9 +590,10 @@ static bool clearFloor(Sortie &sortie, const std::vector<Injury> &injuries, std:
 // returns the FloorState the steps will carry from there. It only reads the party -- nothing on
 // the way in can hurt anyone; that starts with the first step. These are the floor's first rolls
 // and their order (encounter, coin, actor) is fixed: move one and every sortie after it plays
-// differently.
+// differently. The scout's claim the floor is held against is the one the party left with
+// (Sortie::report), not what home has heard since.
 static FloorState enterFloor(int floor, const Objective &objective, const Party &party,
-                             const GameState &state, const std::vector<Encounter> &encounters,
+                             const std::optional<Report> &report, const std::vector<Encounter> &encounters,
                              std::mt19937 &rng, std::ostream &out)
 {
     int fit = teamFit(party, objective.type);
@@ -605,9 +606,8 @@ static FloorState enterFloor(int floor, const Objective &objective, const Party 
     out << "Objective: " << describeObjective(objective) << std::endl;
     out << "  " << describeFit(fit) << std::endl;
 
-    auto rep = state.floorReports.find(floor);
-    if (rep != state.floorReports.end() && rep->second.sawObjective && rep->second.claimed.type != objective.type)
-        out << "  " << describeMisreport(rep->second) << std::endl;
+    if (report && report->sawObjective && report->claimed.type != objective.type)
+        out << "  " << describeMisreport(*report) << std::endl;
 
     std::vector<std::pair<const Unit *, const TraitEvent *>> candidates;
     for (const Unit &u : party)
@@ -907,7 +907,7 @@ static void enterSortie(Sortie &sortie, const GameState &state,
 {
     sortie.rng.seed(sortie.seed);
     const Objective &objective = state.floorObjectives.at(sortie.floor);
-    sortie.fs = enterFloor(sortie.floor, objective, sortie.climbers, state, encounters, sortie.rng, out);
+    sortie.fs = enterFloor(sortie.floor, objective, sortie.climbers, sortie.report, encounters, sortie.rng, out);
 }
 
 // Plays ONE step of a sortie already on its floor.
@@ -1048,8 +1048,16 @@ bool resolveSortie(const Sortie &sortie, Team &team, Roster &roster, GameState &
     return cleared;
 }
 
+void advanceClock(GameState &state, long long realNow)
+{
+    if (realNow <= state.lastSeen)
+        return;
+    state.clock += (realNow - state.lastSeen) * state.scale;
+    state.lastSeen = realNow;
+}
+
 std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roster &roster,
-                                    GameState &state, std::mt19937 &rng)
+                                    GameState &state, std::mt19937 &rng, const RealClock &realNow)
 {
     if (team.getMembersIds().empty())
     {
@@ -1097,11 +1105,18 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
         return std::nullopt;
     }
 
+    // As they go, not as the dialogue opened: the player may have taken their time over it. And
+    // through the game clock, so that a computer clock wound back cannot send them out "before" now.
+    advanceClock(state, realNow());
+
     Sortie sortie;
     sortie.number       = ++state.incursionCount; // only now: holding back must not spend one
     sortie.partyIndex   = partyIndex;
     sortie.floor        = startFloor;
-    sortie.departedAt   = nowSeconds();
+    sortie.leftAt       = state.clock;
+    sortie.estimate     = sortieMinutes(startFloor);
+    if (scouted != state.floorReports.end())
+        sortie.report   = scouted->second;
     sortie.seed         = static_cast<unsigned int>(rng());
     // The number is said now, so the player has it to look for in the waiting list, the heading and
     // the graves (decided 2026-12-16).
@@ -1162,17 +1177,14 @@ void disbandParty(Postings &postings, GameState &state, int index){
 
 void catchUp(Postings &postings, Roster &roster, GameState &state,
             const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries,
-            std::mt19937 &rng)
+            std::mt19937 &rng, const RealClock &realNow)
 {
-    long long now = nowSeconds();
-    if (now < state.lastSeen)
-        now = state.lastSeen;
-    state.lastSeen = now;
+    advanceClock(state, realNow());
 
     std::vector<Sortie> finished;
     for (const Sortie &s : state.sorties)
     {
-        if (now >= dueAt(s))
+        if (state.clock >= dueAt(s))
             finished.push_back(s);
     }
 
@@ -1210,13 +1222,13 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
     }
 }
 
-// How much of a sortie is still ahead of them, in GAME minutes. The inverse of realSeconds, and it
-// lives down here because only the display ever converts backwards: the game itself always reasons
-// forwards, from a departure and a clock.
+// How much of a sortie is still ahead of them by what the player was told to expect, in GAME minutes,
+// by the game clock `now`. The estimate and not sortieLength: the waiting list must not know when they
+// will really be back.
 static int minutesLeft(const Sortie &sortie, long long now)
 {
-    long long elapsed = (now - sortie.departedAt) * timeScale() / 60;
-    int left = sortieLength(sortie) - static_cast<int>(elapsed);
+    long long elapsed = (now - sortie.leftAt) / 60;
+    int left = sortie.estimate - static_cast<int>(elapsed);
     return left > 0 ? left : 0;
 }
 
@@ -1237,11 +1249,10 @@ void printSorties(const GameState &state, const Barracks &barracks)
     if (state.sorties.empty())
         return;
 
-    long long now = nowSeconds();
     std::cout << std::endl;
     for (const Sortie &s : state.sorties)
         std::cout << "  Sortie " << s.number << ": " << barracks.at(s.partyIndex).getName()
-                  << " went up to floor " << s.floor << ". Expected back " << describeWait(minutesLeft(s, now))
+                  << " went up to floor " << s.floor << ". Expected back " << describeWait(minutesLeft(s, state.clock))
                   << "." << std::endl;
 }
 

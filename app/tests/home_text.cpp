@@ -163,7 +163,8 @@ struct World
         sortie.number = ++state.incursionCount;
         sortie.partyIndex = party;
         sortie.floor = 3;
-        sortie.departedAt = 0; // long ago: printSorties says "any time now" whatever the clock
+        sortie.leftAt = 0; // a year before the game clock: printSorties says "any time now"
+        state.clock = 365LL * 24 * 60 * 60;
         sortie.seed = seed;
         state.sorties.push_back(sortie);
     }

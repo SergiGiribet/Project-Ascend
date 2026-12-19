@@ -3,6 +3,7 @@
 
 #include "FloorState.h"
 #include "Necropolis.h"
+#include "Scouting.h"
 #include "Unit.h"
 
 #include <optional>
@@ -20,7 +21,7 @@ struct Fallen {
 // A party that is inside the tower right now.
 //
 // What is stored here is only what cannot be worked out again: the sortie's number, which party
-// went, where, when they left and the seed -- and, once they are on the floor, where the floor
+// went, where, when they left, what they were expected to take, what the scout had said and the seed -- and, once they are on the floor, where the floor
 // stands, where the rng's sequence has got to, the chronicle of the steps already played and the
 // party as it stands up there. How long the sortie takes and when they are due are worked out from
 // these whenever anyone asks, never stored.
@@ -48,7 +49,16 @@ struct Sortie {
                                     // Kept valid across disbands by disbandParty, which is the only
                                     // thing allowed to make indices shift.
     int floor = 0;                  // Which floor they went to.
-    long long departedAt = 0;       // nowSeconds() at the moment they left. Real time, not game time.
+    long long leftAt = 0;           // GameState::clock at the moment they left: GAME seconds, so a
+                                    // scale changed later does not move it (advanceClock).
+    int estimate = 0;               // How long the player was told to expect, in GAME minutes, fixed
+                                    // as they leave: what the waiting list counts down from. It is
+                                    // not when they are back -- that comes out of the sortie itself.
+                                    // For now both are sortieMinutes; 6c-3b gives each its own.
+    std::optional<Report> report;   // What a scout had said about the floor when they left, if anyone
+                                    // had: copied from GameState::floorReports as they go, so that a
+                                    // scout sent up after them cannot change what they find (it is
+                                    // what enterFloor holds the floor against).
     unsigned int seed = 0;          // Seeds rng when the party enters the floor, and only then, so the
                                     // sortie is reproducible and does NOT depend on what the player did
                                     // at home while they were away.

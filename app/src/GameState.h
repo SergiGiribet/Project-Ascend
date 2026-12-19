@@ -38,7 +38,25 @@ struct GameState {
                                                 // truth can name them when the floor proves otherwise.
     std::vector<Sortie> sorties;                // Parties currently inside the tower, each with what has
                                                 // happened to it up there and has not reached home yet.
-    long long lastSeen = 0;                      // nowSeconds() the last time the game looked at the clock.
+    long long lastSeen = 0;                     // nowSeconds() the last time the game looked at the clock:
+                                                // REAL seconds, and only ever used to tell how much real
+                                                // time has gone by since (advanceClock).
+    long long clock = 0;                        // The game's own clock, in GAME seconds. Every time in the
+                                                // tower is read from it -- when a party left, when it is
+                                                // due -- and never from the computer's. advanceClock is
+                                                // the only thing that moves it, and only forwards.
+    int scale = 1;                              // How many game seconds go by for each real one. A save
+                                                // keeps it; a new game starts at NEW_GAME_SCALE, and
+                                                // ASCEND_TIME_SCALE, when it is set, overrides both
+                                                // (chooseTimeScale). 1 here because a save from before
+                                                // the clock (version 1 or 2) loads with 1: that game was
+                                                // played at 1 and must not speed up.
+
+    static constexpr int MIN_SCALE = 1;         // A scale outside these refuses to load or to start:
+    static constexpr int MAX_SCALE = 1000;      // below 1 time stops or runs back, and far above 1000
+                                                // nothing is a test any more.
+    static constexpr int NEW_GAME_SCALE = 10;   // The playtest's (Girquell, 2026-12-19): back to 1 before
+                                                // the release.
 };
 
 #endif

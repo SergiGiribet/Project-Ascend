@@ -49,7 +49,7 @@ int main()
         Sortie sortie;
         sortie.partyIndex = party;
         sortie.floor = 1;
-        sortie.departedAt = 0;
+        sortie.leftAt = 0;
         sortie.seed = seed;
 
         std::streambuf *old = std::cout.rdbuf();

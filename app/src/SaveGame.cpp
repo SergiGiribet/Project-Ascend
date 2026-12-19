@@ -1,4 +1,5 @@
 #include "SaveGame.h"
+#include "Incursion.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -13,11 +14,13 @@
 // marker has to be there, and only a save that has it is whole. Saves from before the marker are
 // version 1 -- every save the game ever wrote starts with "version 1" -- and they still load without
 // it, as they always have: for those, a file that stops between two blocks cannot be told apart from
-// one that is whole.
-static const int SAVE_VERSION = 2;
+// one that is whole. Version 3 (6c-3a) adds the game clock: "clock" and "scale" at the top, and a
+// sortie's "departed" is the game clock's from then on, no longer the computer's; each sortie's
+// "estimate", in game minutes; and a [sortiereport] block after a sortie that left with a scout's word.
+static const int SAVE_VERSION = 3;
 static const std::string END_MARKER = "[end]";
 
-// The version line, whole: "version 1" or "version 2" and nothing else. Throws std::runtime_error for
+// The version line, whole: "version 1", "version 2" or "version 3" and nothing else. Throws std::runtime_error for
 // any other line, naming it.
 static int readVersion(const std::string &line)
 {
@@ -87,6 +90,21 @@ static void writeUnit(std::ofstream &out, const Unit &u)
         out << "injury " << inj.name << "," << inj.strPenalty << "," << inj.conPenalty << "\n";
 }
 
+// The fields of one scout's report, with the same rule as writeUnit: a [report] says first which floor
+// it is about, a [sortiereport] belongs to the sortie before it.
+static void writeReport(std::ofstream &out, const Report &r)
+{
+    if (!r.scout.empty())
+        out << "scout " << r.scout << "\n";
+    out << "scoutId " << r.scoutId << "\n";
+    out << "sawObjective " << (r.sawObjective ? 1 : 0) << "\n";
+    out << "sawDanger " << (r.sawDanger ? 1 : 0) << "\n";
+    out << "bias " << r.bias << "\n";
+    out << "claimedType " << static_cast<int>(r.claimed.type) << "\n";
+    out << "claimedDifficulty " << r.claimed.difficulty << "\n";
+    out << "claimedRounds " << r.claimed.rounds << "\n";
+}
+
 // The fields of one death, with the same rule as writeUnit.
 static void writeDeath(std::ofstream &out, const DeathRecord &d)
 {
@@ -111,6 +129,8 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
     out << "version " << SAVE_VERSION << "\n";
     out << "essence " << state.essence << "\n";
     out << "lastSeen " << state.lastSeen << "\n";
+    out << "clock " << state.clock << "\n";
+    out << "scale " << state.scale << "\n";
     out << "highestFloor " << state.highestFloor << "\n";
     out << "incursionCount " << state.incursionCount << "\n";
     out << "nextUnitId " << state.nextUnitId << "\n";
@@ -140,15 +160,7 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
     {
         out << "\n[report]\n";
         out << "n " << n << "\n";
-        if (!r.scout.empty())
-            out << "scout " << r.scout << "\n";
-        out << "scoutId " << r.scoutId << "\n";
-        out << "sawObjective " << (r.sawObjective ? 1 : 0) << "\n";
-        out << "sawDanger " << (r.sawDanger ? 1 : 0) << "\n";
-        out << "bias " << r.bias << "\n";
-        out << "claimedType " << static_cast<int>(r.claimed.type) << "\n";
-        out << "claimedDifficulty " << r.claimed.difficulty << "\n";
-        out << "claimedRounds " << r.claimed.rounds << "\n";
+        writeReport(out, r);
     }
 
 
@@ -189,7 +201,8 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
         out << "number " << s.number << "\n";
         out << "party " << s.partyIndex << "\n";
         out << "floor " << s.floor << "\n";
-        out << "departed " << s.departedAt << "\n";
+        out << "departed " << s.leftAt << "\n";
+        out << "estimate " << s.estimate << "\n";
         out << "seed " << s.seed << "\n";
         if (carriesParty(s))
             out << "essence " << s.essence << "\n";
@@ -244,6 +257,14 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
             if (!textLine.empty())
                 out << " " << textLine;
             out << "\n";
+        }
+
+        // What the scout had said as they left, if anyone had: after the sortie's own lines and before
+        // the party it carries, so that it is read into the right sortie as the [climber]s are.
+        if (s.report)
+        {
+            out << "\n[sortiereport]\n";
+            writeReport(out, *s.report);
         }
 
         for (const Unit &u : s.climbers)
@@ -548,6 +569,74 @@ static void checkOneSortiePerParty(const std::vector<Sortie> &sorties)
                                          + std::to_string(sorties[j].number));
 }
 
+// The game clock (6c-3a). A version 3 save has to say what it is and how fast it runs: without them
+// every sortie's departure means nothing. A save from before it never wrote either, and is refused with
+// one -- the game never wrote such a thing, and what it would mean is not guessed at; it is given the
+// clock it was played on instead. Before version 3, every time was the computer's, at scale 1 -- that is
+// how the game was played, and it must not speed up now -- so the clock is the last computer time the
+// game had seen: lastSeen, or a departure after it, as one sortie sent after the last catchUp has.
+// From there on it moves like any other, and every sortie is due at the moment it was due before.
+// Then, for every version: the scale has to be one the game can run at, the clock cannot be before
+// 0, and no sortie can have left after it, or before it began.
+static void checkClock(int version, bool hasClock, bool hasScale, GameState &state)
+{
+    const std::string named = "Save file is version " + std::to_string(version) + " and has ";
+    if (version >= 3)
+    {
+        if (!hasClock)
+            throw std::runtime_error("Save file has no clock");
+        if (!hasScale)
+            throw std::runtime_error("Save file has no scale");
+    }
+    else
+    {
+        if (hasClock)
+            throw std::runtime_error(named + "a clock");
+        if (hasScale)
+            throw std::runtime_error(named + "a scale");
+        state.scale = 1;
+        state.clock = state.lastSeen;
+        for (const Sortie &s : state.sorties)
+            state.clock = std::max(state.clock, s.leftAt);
+        state.lastSeen = state.clock;
+    }
+
+    if (state.scale < GameState::MIN_SCALE || state.scale > GameState::MAX_SCALE)
+        throw std::runtime_error("Save file has a scale out of range: " + std::to_string(state.scale));
+    if (state.clock < 0)
+        throw std::runtime_error("Save file has a clock before 0: " + std::to_string(state.clock));
+    for (const Sortie &s : state.sorties)
+        if (s.leftAt < 0 || s.leftAt > state.clock)
+            throw std::runtime_error("Save file has sortie " + std::to_string(s.number)
+                                     + " leaving at " + std::to_string(s.leftAt)
+                                     + ", outside the clock: " + std::to_string(state.clock));
+}
+
+// What each sortie was expected to take (6c-3a). A version 3 save has it for every sortie, and it is not
+// negative: no time can be left before they set out. Before version 3 there was
+// none, and is refused with one; such a sortie was told, and is still due, by the formula it left
+// under, sortieMinutes -- which is what it gets.
+static void checkEstimates(int version, const std::vector<bool> &hasEstimate, std::vector<Sortie> &sorties)
+{
+    for (size_t i = 0; i < sorties.size(); ++i)
+    {
+        Sortie &s = sorties[i];
+        const std::string which = "sortie " + std::to_string(s.number);
+        if (version < 3)
+        {
+            if (hasEstimate[i])
+                throw std::runtime_error("Save file is version " + std::to_string(version)
+                                         + " and has an estimate for " + which);
+            s.estimate = sortieMinutes(s.floor);
+        }
+        else if (!hasEstimate[i])
+            throw std::runtime_error("Save file has " + which + " without its estimate");
+        else if (s.estimate < 0)
+            throw std::runtime_error("Save file has " + which + " with a negative estimate: "
+                                     + std::to_string(s.estimate));
+    }
+}
+
 bool loadGame(const std::string &path, GameState &state, Roster &roster,
               Barracks &barracks, TrainingCamp &camp)
 {
@@ -577,6 +666,8 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
                        // unlike a Unit it can be filled in a line at a time -- with one rule for
                        // the floor state: its block opens with the "mission" line, which creates
                        // fs and picks the alternative every field after it is written into.
+    bool onSortieEstimate = false;     // whether onSortie had an "estimate" line
+    std::vector<bool> hasEstimate;     // the same for each sortie read, in state.sorties' order
     std::string section;
 
     // The sortie a [climber] or [fallen] block belongs to: the last one read, which saveGame writes
@@ -613,6 +704,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
         else if (section == "sortie")
         {
             state.sorties.push_back(onSortie);
+            hasEstimate.push_back(onSortieEstimate);
         }
         else if (section == "climber")
             lastSortie().climbers.push_back(buildUnit(pending));
@@ -634,11 +726,20 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
         }
         else if (section == "report")
             state.floorReports[onReport.n] = buildReport(onReport);
+        else if (section == "sortiereport")
+        {
+            Sortie &sortie = lastSortie();
+            if (sortie.report)
+                throw std::runtime_error("Save file has two [sortiereport] blocks for sortie "
+                                         + std::to_string(sortie.number));
+            sortie.report = buildReport(onReport);
+        }
         section.clear();
     };
 
     // 0 until the first line is read; that line has to be the version.
     int version = 0;
+    bool hasClock = false, hasScale = false;
     bool ended = false;
     bool firstLine = true;
 
@@ -721,6 +822,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             closeSection();
             section = "sortie";
             onSortie = Sortie();
+            onSortieEstimate = false;
             continue;
         }
 
@@ -756,6 +858,17 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             continue;
         }
 
+        if (line == "[sortiereport]")
+        {
+            if (version < 3)
+                throw std::runtime_error("Save file is version " + std::to_string(version)
+                                         + " and has a [sortiereport] block");
+            closeSection();
+            section = "sortiereport";
+            onReport = PendingReport();
+            continue;
+        }
+
         size_t pos = line.find(' ');
         if (pos == std::string::npos)
         {
@@ -774,6 +887,16 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             else if (key == "incursionCount")   state.incursionCount = std::stoi(value);
             else if (key == "nextUnitId")       state.nextUnitId = std::stoi(value);
             else if (key == "lastSeen")         state.lastSeen = std::stoll(value);
+            else if (key == "clock")
+            {
+                state.clock = std::stoll(value);
+                hasClock = true;
+            }
+            else if (key == "scale")
+            {
+                state.scale = std::stoi(value);
+                hasScale = true;
+            }
             continue;
         }
 
@@ -829,7 +952,12 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             if (key == "number")            onSortie.number     = std::stoi(value);
             else if (key == "party")        onSortie.partyIndex = std::stoi(value);
             else if (key == "floor")        onSortie.floor      = std::stoi(value);
-            else if (key == "departed")     onSortie.departedAt = std::stoll(value);
+            else if (key == "departed")     onSortie.leftAt = std::stoll(value);
+            else if (key == "estimate")
+            {
+                onSortie.estimate = std::stoi(value);
+                onSortieEstimate = true;
+            }
             else if (key == "seed")         onSortie.seed       = static_cast<unsigned int>(std::stoul(value));
             else if (key == "essence")      onSortie.essence    = std::stoi(value);
             else if (key == "chronicle")    onSortie.chronicle += value + "\n";
@@ -910,9 +1038,9 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             continue;
         }
 
-        if (section == "report")
+        if (section == "report" || section == "sortiereport")
         {
-            if (key == "n")                        onReport.n = std::stoi(value);
+            if (key == "n" && section == "report") onReport.n = std::stoi(value);
             else if (key == "scout")               onReport.scout = value;
             else if (key == "scoutId")             onReport.scoutId = std::stoi(value);
             else if (key == "sawObjective")        onReport.sawObjective = (std::stoi(value) != 0);
@@ -949,6 +1077,17 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
         if (s.number == 0)
             s.number = ++state.incursionCount;
 
+    checkClock(version, hasClock, hasScale, state);
+    checkEstimates(version, hasEstimate, state.sorties);
+    // Sorties from before the report was copied as they left: they get the floor's report as it is now,
+    // which is what entering would have read before.
+    if (version < 3)
+        for (Sortie &s : state.sorties)
+        {
+            auto report = state.floorReports.find(s.floor);
+            if (report != state.floorReports.end())
+                s.report = report->second;
+        }
     checkOneSortiePerParty(state.sorties);
     for (const Sortie &s : state.sorties)
         checkCarriedParty(s, roster, barracks);

@@ -31,9 +31,11 @@
 
 // Everything a unit and a grave can carry, and one of each carrying the least; a party at home and
 // one mid-floor, carrying its one member. The rng line is added by goodSave: 624 numbers are nothing to write by hand.
-static const char *const BEFORE_RNG = R"(version 2
+static const char *const BEFORE_RNG = R"(version 3
 essence 41
 lastSeen 5000
+clock 5000
+scale 1
 highestFloor 3
 incursionCount 8
 nextUnitId 9
@@ -112,6 +114,7 @@ number 8
 party 1
 floor 2
 departed 4000
+estimate 120
 seed 77
 essence 0
 mission hold
@@ -224,9 +227,11 @@ static std::string firstDifference(const std::string &expected, const std::strin
 // first. At home the roster still has all three as they left. Berta's party and Eda's each have a
 // sortie of their own that has not entered yet, one written before the carrying sortie and one after.
 // The rng line goes in between, as in goodSave.
-static const char *const CARRYING_BEFORE_RNG = R"(version 2
+static const char *const CARRYING_BEFORE_RNG = R"(version 3
 essence 41
 lastSeen 5000
+clock 5000
+scale 1
 highestFloor 3
 incursionCount 10
 nextUnitId 9
@@ -328,6 +333,7 @@ number 10
 party 2
 floor 1
 departed 4200
+estimate 90
 seed 79
 
 [sortie]
@@ -335,6 +341,7 @@ number 8
 party 0
 floor 2
 departed 4000
+estimate 120
 seed 77
 essence 7
 mission hold
@@ -385,6 +392,7 @@ number 9
 party 1
 floor 1
 departed 4500
+estimate 90
 seed 78
 
 [end]
@@ -466,6 +474,21 @@ int main()
         {"\nturn 4",                "",                         "", "\nturn 0"},
         {"\nturn 4",                "\nturn 4\nxp 9\nhook no",  "", "\nturn 4"},
         {"\nskills Alert,Curious",  "\nskills Alert,Curious,",  "", "\nskills Alert,Curious"},
+        // The game clock (6c-3a).
+        {"\nclock 5000",            "\nclock x",               "invalid_argument", ""},
+        {"\nclock 5000",            "",
+         "runtime_error: Save file has no clock", ""},
+        {"\nscale 1",               "",
+         "runtime_error: Save file has no scale", ""},
+        {"\nscale 1",               "\nscale 0",
+         "runtime_error: Save file has a scale out of range: 0", ""},
+        {"\nclock 5000",            "\nclock 3999",
+         "runtime_error: Save file has sortie 8 leaving at 4000, outside the clock: 3999", ""},
+        {"\nestimate 120",          "",
+         "runtime_error: Save file has sortie 8 without its estimate", ""},
+        {"\nestimate 120",          "\nestimate -1",
+         "runtime_error: Save file has sortie 8 with a negative estimate: -1", ""},
+        {"\nestimate 120",          "\nestimate x",            "invalid_argument", ""},
         // The rest of the file.
         {"\ntype 1",                "\ntype 9",
          "runtime_error: Save file has an unknown objective type: 9", ""},

@@ -15,7 +15,7 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
 // Pre: None.
 // Post: Writes the whole game to path, replacing whatever was there. One slot, always: the
 //       save exists so the player can close the game, not so they can undo a death.
-//       It starts with "version 2" and its last line is "[end]", written after everything else, so
+//       It starts with "version 3" and its last line is "[end]", written after everything else, so
 //       that a save that stops early can be told from one that is whole (loadGame).
 //       It is written whole to path + ".tmp", in the same folder, and only once every byte is
 //       there is that file renamed over path. Until then path is not touched, so a save cut
@@ -73,13 +73,27 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 //       cannot be read -- not a regular file, no permission, locked, or whether it exists cannot be
 //       told -- throws std::runtime_error naming it, and so does a read that fails before the end.
 //       A "\r" at the end of a line, from CRLF line endings, is taken off before anything else.
-//       A file that exists has to start with its version line, exactly "version 1" or "version 2",
-//       or loading throws std::runtime_error -- an empty one too. A UTF-8 byte order mark before it
-//       is skipped.
-//       A version 2 save has to end with an "[end]" line, exactly that, with nothing but blank lines
-//       after it, or loading throws std::runtime_error: it stopped early, and whatever was after the
-//       cut is not guessed at. A version 1 save, from before the marker, loads without one and is
-//       refused with one. Parties are
+//       A file that exists has to start with its version line, exactly "version 1", "version 2" or
+//       "version 3", or loading throws std::runtime_error -- an empty one too. A UTF-8 byte order
+//       mark before it is skipped.
+//       A version 2 or 3 save has to end with an "[end]" line, exactly that, with nothing but blank
+//       lines after it, or loading throws std::runtime_error: it stopped early, and whatever was after
+//       the cut is not guessed at. A version 1 save, from before the marker, loads without one and is
+//       refused with one.
+//       A version 3 save has to say the game clock and its scale ("clock", "scale"), or loading
+//       throws std::runtime_error. A version 1 or 2 save, from before the clock, is refused with
+//       either; it loads at scale 1, the one it was played at, with the clock at the last computer
+//       time it had seen (lastSeen, or a sortie's departure if one is later), so that every sortie is
+//       due at the same moment as before. Whatever the version, loading throws std::runtime_error if
+//       the scale is below GameState::MIN_SCALE or above MAX_SCALE, the clock is below 0, or a sortie
+//       left before 0 or after the clock. Every sortie in a version 3 save has its estimate, not
+//       negative, or loading throws std::runtime_error; one from an older save is refused
+//       with one, and gets sortieMinutes.
+//       A [sortiereport] block after a [sortie] is what the scout had said as that sortie left; one
+//       before any [sortie] throws std::runtime_error, and so do two for one sortie and one in a
+//       save older than version 3. A sortie from such a save gets the [report] of its floor, if
+//       there is one. The scale loaded is the save's; ASCEND_TIME_SCALE is
+//       main's business (chooseTimeScale), not this function's. Parties are
 //       written after the units they hold, and so is the training camp, so that every member
 //       already exists on the roster by the time something asks for it.
 //       A sortie from a save older than Sortie::number gets the next numbers in

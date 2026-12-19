@@ -116,7 +116,7 @@ struct World
     {
         std::optional<Sortie> sortie;
         listen(std::to_string(floor) + "\n1\n", [&] {
-            sortie = launchSortie(party, postings.barracks().at(party), roster, state, rng);
+            sortie = launchSortie(party, postings.barracks().at(party), roster, state, rng, nowSeconds);
         });
         check(sortie.has_value(), "the party did not set out");
         if (sortie)
@@ -131,18 +131,18 @@ static void holdingBack()
     const Team &team = world.postings.barracks().at(0);
 
     std::optional<Sortie> sortie;
-    const std::string no = listen("1\n2\n", [&] { sortie = launchSortie(0, team, world.roster, world.state, rng); });
+    const std::string no = listen("1\n2\n", [&] { sortie = launchSortie(0, team, world.roster, world.state, rng, nowSeconds); });
     check(!sortie, "they set out after the player said no");
     check(!has(no, "sets out"), "saying no still says they set out");
     check(world.state.incursionCount == 6, "saying no used up a number");
 
     const Team nobody("Nobody");
-    const std::string empty = listen("1\n1\n", [&] { sortie = launchSortie(0, nobody, world.roster, world.state, rng); });
+    const std::string empty = listen("1\n1\n", [&] { sortie = launchSortie(0, nobody, world.roster, world.state, rng, nowSeconds); });
     check(!has(empty, "sets out"), "an empty party is said to set out");
     check(!sortie, "an empty party set out");
     check(world.state.incursionCount == 6, "an empty party used up a number");
 
-    const std::string yes = listen("1\n1\n", [&] { sortie = launchSortie(0, team, world.roster, world.state, rng); });
+    const std::string yes = listen("1\n1\n", [&] { sortie = launchSortie(0, team, world.roster, world.state, rng, nowSeconds); });
     check(sortie && sortie->number == 7, "the first one to leave is not sortie 7");
     check(has(yes, "A sets out. Sortie 7.\n"), "setting out does not say \"A sets out. Sortie 7.\"");
     check(world.state.incursionCount == 7, "the counter is not at the last sortie sent");
@@ -167,7 +167,7 @@ static void sevenAndEight(int strength, const std::vector<Encounter> &encounters
         if (state.sorties.size() != 2)
             return; // already reported by send
         for (Sortie &s : state.sorties)
-            s.departedAt -= realSeconds(120);
+            s.leftAt -= 120 * 60; // two game hours ago
         // Both out: the waiting list gives each its own number, not the last one sent.
         const std::string waiting = listen("", [&] { printSorties(state, world.postings.barracks()); });
         if (!has(waiting, "  Sortie 7: A went up to floor 4. Expected back ")
@@ -175,14 +175,14 @@ static void sevenAndEight(int strength, const std::vector<Encounter> &encounters
             ++waitingWrong;
 
         const std::string first = listen("", [&] {
-            catchUp(world.postings, world.roster, state, encounters, injuries, rng);
+            catchUp(world.postings, world.roster, state, encounters, injuries, rng, nowSeconds);
         });
         if (state.sorties.size() != 1)
             ++early;
         else
-            state.sorties.at(0).departedAt = 0;
+            state.sorties.at(0).leftAt = 0;
         const std::string second = listen("", [&] {
-            catchUp(world.postings, world.roster, state, encounters, injuries, rng);
+            catchUp(world.postings, world.roster, state, encounters, injuries, rng, nowSeconds);
         });
 
         if (!has(first, heading(8, 1)) || !has(second, heading(7, 4)))
@@ -220,13 +220,13 @@ static std::string bothDue(long long eightLeft, const std::vector<Encounter> &en
         sortie.number = number;
         sortie.partyIndex = number - 7;
         sortie.floor = 2;
-        sortie.departedAt = number == 7 ? 1000 : eightLeft;
+        sortie.leftAt = number == 7 ? 1000 : eightLeft;
         sortie.seed = static_cast<unsigned int>(number);
         world.state.sorties.push_back(sortie);
     }
     std::mt19937 rng(1);
     return listen("", [&] {
-        catchUp(world.postings, world.roster, world.state, encounters, injuries, rng);
+        catchUp(world.postings, world.roster, world.state, encounters, injuries, rng, nowSeconds);
     });
 }
 
@@ -361,13 +361,13 @@ static void camp(const std::vector<Encounter> &encounters, const std::vector<Inj
             sortie.number = number;
             sortie.partyIndex = number - 7;
             sortie.floor = 2;
-            sortie.departedAt = number == 7 ? 1000 : 2000;
+            sortie.leftAt = number == 7 ? 1000 : 2000;
             sortie.seed = seed * 2 + static_cast<unsigned int>(number);
             world.state.sorties.push_back(sortie);
         }
         std::mt19937 rng(seed);
         const std::string out = listen("", [&] {
-            catchUp(world.postings, world.roster, world.state, encounters, injuries, rng);
+            catchUp(world.postings, world.roster, world.state, encounters, injuries, rng, nowSeconds);
         });
 
         std::vector<size_t> starts;
