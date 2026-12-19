@@ -22,7 +22,8 @@
 // refuses to load or to start.
 //
 // Scenarios:
-//   1. forward   -- the clock moves by the real seconds times the scale, and lastSeen with it.
+//   1. forward   -- the clock moves by the real seconds times the scale, and lastSeen with it. A party
+//                   leaves at the clock as it is when they go, moved on to that moment first.
 //   2. back      -- a real clock wound back moves nothing, and only what comes after lastSeen counts
 //                   once it moves forward again. A party sent then leaves at the game clock, and is
 //                   not back until the game clock has gone the whole length of the sortie (the hole:
@@ -161,6 +162,16 @@ static void forward()
               + ", lastSeen " + std::to_string(state.lastSeen) + " (650, 1060 expected)");
     advanceClock(state, 1060);
     check(state.clock == 650, "forward: no real time gone by still moved the clock");
+
+    // Sent ten real minutes after the game last looked, at scale 10: they leave at the clock as it is
+    // as they go, not as it was last seen.
+    World w;
+    w.state.lastSeen = 1000;
+    w.state.scale = 10;
+    if (w.send(1600))
+        check(w.state.sorties.at(0).leftAt == 6000 && w.state.clock == 6000 && w.state.lastSeen == 1600,
+              "forward: sent 600 real seconds on at scale 10, they left at game second "
+                  + std::to_string(w.state.sorties.at(0).leftAt) + ", not 6000");
 }
 
 static void back()
@@ -330,7 +341,7 @@ history None.
 
 [floor]
 n 1
-type 0
+type 1
 difficulty 5
 rounds 3
 
