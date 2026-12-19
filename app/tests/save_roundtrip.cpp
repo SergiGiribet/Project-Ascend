@@ -15,7 +15,9 @@
 //   2. damaged in one place, it fails with the same error it always has -- or, where the game has
 //      always put up with the damage, it loads and is saved again as written below.
 // Two saves go through both: one with a sortie on its floor carrying the least it can, a [climber],
-// and one with a sortie that carries more -- essence, a [climber] and two [fallen], in an order that
+// and one with a sortie that carries more -- essence (so its floor is taken: a floor pays only in the
+// call that takes it, and a save with essence on a floor not taken refuses), a [climber] and two
+// [fallen], in an order that
 // is neither the party's nor the roster's -- between two sorties sent and not entered. The
 // one before it is what the loader can wrongly give the blocks to: when they are read it is already
 // in the list, so blocks given to the first sortie instead of the last come back under the wrong
@@ -346,12 +348,12 @@ party 0
 floor 2
 departed 4000
 estimate 120
-played 4
-result ongoing
+played 5
+result cleared
 seed 77
 essence 7
 mission hold
-round 4
+round 5
 failures 2
 cause crushed, and by something patient
 traitMod 0
