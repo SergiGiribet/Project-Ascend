@@ -31,7 +31,7 @@
 
 // Everything a unit and a grave can carry, and one of each carrying the least; a party at home and
 // one mid-floor, carrying its one member. The rng line is added by goodSave: 624 numbers are nothing to write by hand.
-static const char *const BEFORE_RNG = R"(version 3
+static const char *const BEFORE_RNG = R"(version 4
 essence 41
 lastSeen 5000
 clock 5000
@@ -115,6 +115,8 @@ party 1
 floor 2
 departed 4000
 estimate 120
+played 3
+result ongoing
 seed 77
 essence 0
 mission hold
@@ -227,7 +229,7 @@ static std::string firstDifference(const std::string &expected, const std::strin
 // first. At home the roster still has all three as they left. Berta's party and Eda's each have a
 // sortie of their own that has not entered yet, one written before the carrying sortie and one after.
 // The rng line goes in between, as in goodSave.
-static const char *const CARRYING_BEFORE_RNG = R"(version 3
+static const char *const CARRYING_BEFORE_RNG = R"(version 4
 essence 41
 lastSeen 5000
 clock 5000
@@ -334,6 +336,8 @@ party 2
 floor 1
 departed 4200
 estimate 90
+played 0
+result ongoing
 seed 79
 
 [sortie]
@@ -342,6 +346,8 @@ party 0
 floor 2
 departed 4000
 estimate 120
+played 4
+result ongoing
 seed 77
 essence 7
 mission hold
@@ -393,6 +399,8 @@ party 1
 floor 1
 departed 4500
 estimate 90
+played 0
+result ongoing
 seed 78
 
 [end]
@@ -487,7 +495,16 @@ int main()
         {"\nestimate 120",          "",
          "runtime_error: Save file has sortie 8 without its estimate", ""},
         {"\nestimate 120",          "\nestimate -1",
-         "runtime_error: Save file has sortie 8 with a negative estimate: -1", ""},
+         "runtime_error: Save file has sortie 8 with an estimate that is not above 0: -1", ""},
+        {"\nestimate 120",          "\nestimate 0",
+         "runtime_error: Save file has sortie 8 with an estimate that is not above 0: 0", ""},
+        {"\nplayed 3",              "",
+         "runtime_error: Save file has sortie 8 without its played count", ""},
+        {"\nplayed 3",              "\nplayed x",              "invalid_argument", ""},
+        {"\nresult ongoing",        "",
+         "runtime_error: Save file has sortie 8 without its result", ""},
+        {"\nresult ongoing",        "\nresult done",
+         "runtime_error: Save file has an unknown result: done", ""},
         {"\nestimate 120",          "\nestimate x",            "invalid_argument", ""},
         // The rest of the file.
         {"\ntype 1",                "\ntype 9",

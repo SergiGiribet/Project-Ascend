@@ -251,13 +251,17 @@ static void saved()
     check(has(loadedChronicle, describeMisreport(LIE)), "saved: after a load they no longer find the scout wrong");
 }
 
-// What a version 2 save of `save` (a version 3 one) would have been: no clock, no scale, no estimate,
-// no [sortiereport] -- and the lie only in the floor's [report].
+// What a version 2 save of `save` (a version 4 one, with its sortie not entered yet) would have been:
+// no clock, no scale, no estimate, no played or result, no [sortiereport] -- and the lie only in the
+// floor's [report].
 static std::string asVersion2(std::string save)
 {
-    save = replaceFirst(save, "version 3\n", "version 2\n");
+    save = replaceFirst(save, "version 4\n", "version 2\n");
     save = replaceFirst(save, "\nclock 0\nscale 1\n", "\n");
-    save = replaceFirst(save, "\nestimate 90\n", "\n");
+    const size_t estimate = save.find("\nestimate ");
+    if (estimate != std::string::npos)
+        save.erase(estimate, save.find('\n', estimate + 1) - estimate);
+    save = replaceFirst(save, "\nplayed 0\nresult ongoing\n", "\n");
     const size_t at = save.find("\n[sortiereport]\n");
     const size_t end = save.find("\n\n", at + 1);
     return save.erase(at, end - at);
