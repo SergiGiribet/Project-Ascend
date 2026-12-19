@@ -50,6 +50,10 @@
 //                   version 3 save keeps it and refuses a sortie without one or with a
 //                   negative one; a sortie from a version 1 or 2 save gets sortieMinutes, and one of
 //                   those with an estimate line refuses.
+//   8. this run  -- ASCEND_TIME_SCALE is never saved over a game that exists (Girquell, 2026-12-19). The
+//                   real game, a version 1 save at scale 1, opened with the variable at 50, runs at 50
+//                   and saves 1; loaded again without it, it runs at 1. A new game saves the variable,
+//                   or NEW_GAME_SCALE without one. A bad variable refuses either way.
 #include "Incursion.h"
 #include "SaveGame.h"
 #include "Utils.h"
@@ -568,6 +572,64 @@ static void estimate()
     }
 }
 
+static void thisRun()
+{
+    Loaded real;
+    loadText(oldSave(1, 4900), real);
+    check(real.outcome == "loaded", "this run: the version 1 save does not load: " + real.outcome);
+    if (real.outcome != "loaded")
+        return;
+    applyTimeScale(real.state, "50", true);
+    check(real.state.scale == 1 && real.state.scaleThisRun == 50,
+          "this run: opened with the variable at 50, the game's scale is " + std::to_string(real.state.scale)
+              + " and this run's " + std::to_string(real.state.scaleThisRun.value_or(0)) + " (1 and 50 expected)");
+    const long long clock = real.state.clock;
+    advanceClock(real.state, real.state.lastSeen + 10);
+    check(real.state.clock == clock + 500, "this run: ten real seconds with the variable at 50 moved the clock by "
+                                               + std::to_string(real.state.clock - clock) + ", not 500");
+    saveGame(DIR + "this_run.txt", real.state, real.roster, real.barracks, real.camp);
+    const std::string saved = readAll(DIR + "this_run.txt");
+    check(saved.find("\nscale 1\n") != std::string::npos, "this run: the variable's 50 was saved over the game's 1");
+
+    Loaded again;
+    loadText(saved, again);
+    check(again.outcome == "loaded", "this run: the save does not load again: " + again.outcome);
+    if (again.outcome == "loaded")
+    {
+        applyTimeScale(again.state, nullptr, true);
+        const long long before = again.state.clock;
+        advanceClock(again.state, again.state.lastSeen + 10);
+        check(again.state.scale == 1 && !again.state.scaleThisRun && again.state.clock == before + 10,
+              "this run: loaded again without the variable, it does not run at its own 1");
+    }
+
+    GameState fresh;
+    applyTimeScale(fresh, "50", false);
+    check(fresh.scale == 50 && (!fresh.scaleThisRun || *fresh.scaleThisRun == 50),
+          "this run: a new game with the variable at 50 does not keep 50 as its scale");
+    GameState plain;
+    applyTimeScale(plain, nullptr, false);
+    check(plain.scale == GameState::NEW_GAME_SCALE && !plain.scaleThisRun,
+          "this run: a new game without the variable does not start at NEW_GAME_SCALE");
+
+    for (bool returning : {true, false})
+    {
+        GameState bad;
+        bad.scale = 7;
+        std::string error;
+        try
+        {
+            applyTimeScale(bad, "0", returning);
+        }
+        catch (const std::runtime_error &e)
+        {
+            error = e.what();
+        }
+        check(error.find("ASCEND_TIME_SCALE") != std::string::npos && bad.scale == 7 && !bad.scaleThisRun,
+              std::string("this run: a variable of 0 does not refuse, for ") + (returning ? "a game that exists" : "a new game"));
+    }
+}
+
 int main()
 {
     std::filesystem::create_directories(DIR);
@@ -587,6 +649,8 @@ int main()
         range();
         std::cout << "7. estimate" << std::endl;
         estimate();
+        std::cout << "8. this run" << std::endl;
+        thisRun();
     }
     catch (const std::exception &e)
     {
