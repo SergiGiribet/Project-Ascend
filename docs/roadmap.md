@@ -974,8 +974,13 @@ floor lost carries none, and the line is never said there. The rule lives in `re
 saved after the floor was taken and before the news came home (version 4, `result cleared`) is held to
 it once loaded; the save format does not change. Experience goes with the dead too, as it always has:
 the fallen leave the roster.
-`app/tests/taken_by_nobody.cpp` checks the figures on every mission (with somebody back the essence
-still comes home, a floor lost carries none, and the saved case loads and comes home the same), and
+A floor already in the record, taken again with nobody back, is the same case: the record does not
+move, the essence stays up there and the line is said (QA, #27). And since a floor pays only in the
+call that takes it, a version 4 save with essence on a sortie whose floor is still going, lost or not
+yet entered is one no game wrote, and refuses to load (`checkMission`).
+`app/tests/taken_by_nobody.cpp` checks the figures on every mission, on a new floor and on one already
+climbed (with somebody back the essence still comes home, a floor lost carries none, and the saved
+case loads and comes home the same); `app/tests/calendar.cpp` the three refusals; and
 `app/tests/return_text.cpp` the line's place. The equivalence run against `10ef560` is DIFFERENT on
 purpose, and exactly as written down before it ran: in the 12 cases of its grid taken with nobody
 left, the essence on the result line and in the state goes down by what the floor paid, and the new
