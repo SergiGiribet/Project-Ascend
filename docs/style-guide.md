@@ -140,6 +140,42 @@ tick that has something to tell is printed, under its heading, and a quiet one p
   <Name> is maimed in a training accident -- now <injury>.
 ```
 
+**While you were away** (`catchUp`: only in the first call of a run, and only when it brings two
+sorties or more home; it comes before the first return, under a blank line):
+```
+
+While you were away, <N> sorties came to an end.
+
+=== Sortie <n>: <party>, floor <floor> ===
+```
+
+**Setting out** (`launchSortie`: after what is known of the floor, the party's own reckoning, then
+the question; the same time words as the waiting list, from the estimate the sortie keeps):
+```
+They reckon on being back in about 3 hours.
+Send them in? [1] Yes  [2] Hold back
+<Party> sets out. Sortie <n>.
+```
+
+**The waiting list** (`printSorties`, before every menu; one line per sortie out, under one blank
+line; what follows the floor is `waitLineOf`, and it reads only the estimate, the departure, the
+clock and the scale -- never what has happened up there):
+```
+
+  Sortie <n>: <party> went up to floor <floor>. Expected back <when>.
+  Sortie <n>: <party> went up to floor <floor>. They should have been back by now.
+```
+`<when>` counts REAL minutes left, a part of one counted whole:
+```
+any time now              <- 10 or less
+within half an hour       <- 30 or less
+within the hour           <- 60 or less
+in about an hour          <- under 90
+in about <N> hours        <- 90 or more, N rounded to the nearest hour
+```
+The late line comes once the estimate has gone by, strictly. Early is never told: a party back early
+simply comes back.
+
 **Long text screen** (intro and future narrative screens):
 ```
 === TITLE ===

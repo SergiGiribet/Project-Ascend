@@ -168,6 +168,12 @@ injured high-level units as trainers (their level still teaches at full value).
 
 ## Future ideas (Phase 1+)
 
+- **A punctuality line** *(decided 2026-12-18, after the playtest)*: a party back early, or on time,
+  carries no line of its own today -- only a late one is told ("They should have been back by now.").
+  Whether being early or on time should be said, and how, waits for the playtest to show whether the
+  player misses it. Whatever it says must read only what the player knew (the estimate and the clock),
+  like `waitLineOf`.
+
 - **Trait/skill fusion through experience**: traits and skills could merge or transform based
   on what a unit lives through in the incursions (e.g. a Cowardly unit that survives enough
   times becomes something else). Idea from 2026-07-16; it pairs well with the contradictory
