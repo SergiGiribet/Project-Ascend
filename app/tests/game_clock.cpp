@@ -57,7 +57,12 @@
 //                   or NEW_GAME_SCALE without one, which is 1: without the variable the game runs at
 //                   normal speed, and the playtest's 10 comes only from ASCEND_TIME_SCALE=10 (Girquell,
 //                   2026-12-19). Where a test needs 10 it sets it, never through the default. A bad
-//                   variable refuses either way.
+//                   variable refuses either way, and changes nothing, not even the clock.
+//   9. closed    -- the time the game was closed goes by at the game's own scale, not the variable's
+//                   (QA, #24). Last seen at T and opened at T+600 with the variable at 50, the clock
+//                   moves 600, not 30,000, and ten seconds later 500 more. A party sent at scale 1 and
+//                   opened ten real minutes later with the variable at 50 is still out, 600 game
+//                   seconds into its sortie.
 #include "Incursion.h"
 #include "SaveGame.h"
 #include "Utils.h"
@@ -583,7 +588,8 @@ static void thisRun()
     check(real.outcome == "loaded", "this run: the version 1 save does not load: " + real.outcome);
     if (real.outcome != "loaded")
         return;
-    applyTimeScale(real.state, "50", true);
+    realTime = real.state.lastSeen;
+    applyTimeScale(real.state, "50", true, realClock);
     check(real.state.scale == 1 && real.state.scaleThisRun == 50,
           "this run: opened with the variable at 50, the game's scale is " + std::to_string(real.state.scale)
               + " and this run's " + std::to_string(real.state.scaleThisRun.value_or(0)) + " (1 and 50 expected)");
@@ -600,7 +606,8 @@ static void thisRun()
     check(again.outcome == "loaded", "this run: the save does not load again: " + again.outcome);
     if (again.outcome == "loaded")
     {
-        applyTimeScale(again.state, nullptr, true);
+        realTime = again.state.lastSeen;
+        applyTimeScale(again.state, nullptr, true, realClock);
         const long long before = again.state.clock;
         advanceClock(again.state, again.state.lastSeen + 10);
         check(again.state.scale == 1 && !again.state.scaleThisRun && again.state.clock == before + 10,
@@ -613,7 +620,8 @@ static void thisRun()
     check(ten.outcome == "loaded", "this run: the version 3 save does not load: " + ten.outcome);
     if (ten.outcome == "loaded")
     {
-        applyTimeScale(ten.state, nullptr, true);
+        realTime = ten.state.lastSeen;
+        applyTimeScale(ten.state, nullptr, true, realClock);
         const long long before = ten.state.clock;
         advanceClock(ten.state, ten.state.lastSeen + 10);
         check(ten.state.scale == 10 && !ten.state.scaleThisRun && ten.state.clock == before + 100,
@@ -621,11 +629,11 @@ static void thisRun()
     }
 
     GameState fresh;
-    applyTimeScale(fresh, "50", false);
+    applyTimeScale(fresh, "50", false, realClock);
     check(fresh.scale == 50 && (!fresh.scaleThisRun || *fresh.scaleThisRun == 50),
           "this run: a new game with the variable at 50 does not keep 50 as its scale");
     GameState plain;
-    applyTimeScale(plain, nullptr, false);
+    applyTimeScale(plain, nullptr, false, realClock);
     check(GameState::NEW_GAME_SCALE == 1 && plain.scale == 1 && !plain.scaleThisRun,
           "this run: a new game without the variable does not start at 1, normal speed: "
               + std::to_string(plain.scale));
@@ -633,7 +641,7 @@ static void thisRun()
     // The playtest, as the player starts it: ASCEND_TIME_SCALE=10 in the environment.
     setenv("ASCEND_TIME_SCALE", "10", 1);
     GameState playtest;
-    applyTimeScale(playtest, timeScaleVariable(), false);
+    applyTimeScale(playtest, timeScaleVariable(), false, realClock);
     unsetenv("ASCEND_TIME_SCALE");
     check(playtest.scale == 10, "this run: a new game with ASCEND_TIME_SCALE=10 does not keep 10: "
                                     + std::to_string(playtest.scale));
@@ -643,18 +651,53 @@ static void thisRun()
     {
         GameState bad;
         bad.scale = 7;
+        bad.lastSeen = 100;
+        realTime = 700;
         std::string error;
         try
         {
-            applyTimeScale(bad, "0", returning);
+            applyTimeScale(bad, "0", returning, realClock);
         }
         catch (const std::runtime_error &e)
         {
             error = e.what();
         }
-        check(error.find("ASCEND_TIME_SCALE") != std::string::npos && bad.scale == 7 && !bad.scaleThisRun,
+        check(error.find("ASCEND_TIME_SCALE") != std::string::npos && bad.scale == 7 && !bad.scaleThisRun
+                  && bad.clock == 0 && bad.lastSeen == 100,
               std::string("this run: a variable of 0 does not refuse, for ") + (returning ? "a game that exists" : "a new game"));
     }
+}
+
+// QA, #24: the time the game was closed went by at the game's own scale, not at the variable's.
+static void closed()
+{
+    // QA's case: last seen at T, opened at T+600 with the variable at 50.
+    GameState state;
+    state.lastSeen = 1000;
+    state.clock = 5000;
+    realTime = 1600;
+    applyTimeScale(state, "50", true, realClock);
+    check(state.clock == 5600 && state.lastSeen == 1600 && state.scale == 1 && state.scaleThisRun == 50,
+          "closed: ten real minutes closed at scale 1, opened with the variable at 50, moved the clock by "
+              + std::to_string(state.clock - 5000) + ", not 600");
+    advanceClock(state, 1610);
+    check(state.clock == 6100, "closed: ten real seconds after opening moved the clock by "
+                                   + std::to_string(state.clock - 5600) + ", not 500");
+
+    // A party sent at scale 1, out for an hour and a half of game time, and the game closed for ten
+    // real minutes: opened with the variable at 50, they are not back. Counting the ten minutes at 50
+    // would make them 30,000 game seconds, and the party would come back done, for good.
+    World w;
+    w.state.lastSeen = 1000;
+    check(w.send(1000), "closed: Party 1 is not sent");
+    realTime = 1600;
+    applyTimeScale(w.state, "50", true, realClock);
+    check(w.outAfter(1600), "closed: a party sent at scale 1 and opened ten real minutes later with the "
+                            "variable at 50 is already back");
+    if (!w.state.sorties.empty())
+        check(w.state.clock - w.state.sorties.at(0).leftAt == 600,
+              "closed: the party has been out " + std::to_string(w.state.clock - w.state.sorties.at(0).leftAt)
+                  + " game seconds, not 600");
 }
 
 int main()
@@ -678,6 +721,8 @@ int main()
         estimate();
         std::cout << "8. this run" << std::endl;
         thisRun();
+        std::cout << "9. closed" << std::endl;
+        closed();
     }
     catch (const std::exception &e)
     {
