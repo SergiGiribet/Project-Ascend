@@ -94,8 +94,9 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 //       and they fit its floor: played is 0 exactly when it has no floor state, a result other than
 //       ongoing comes after at least one step, and the floor state is one its floor's objective can
 //       reach in that many calls -- a Hold's or a Rescue's round is played (one less if the floor took
-//       the last of them mid-round), a Retrieve's passes are played - 1, counts are not below 0 --
-//       or loading throws std::runtime_error naming the sortie. A save older than version 4 is refused
+//       the last of them mid-round), a Retrieve's passes are played - 1, counts are not below 0, and
+//       essence above 0 only on a floor taken (result cleared: a floor pays in the call that takes it)
+//       -- or loading throws std::runtime_error naming the sortie. A save older than version 4 is refused
 //       with either line, and with a sortie on its floor: the game never wrote one. Its sorties load
 //       not entered and going (played 0, ongoing).
 //       A [sortiereport] block after a [sortie] is what the scout had said as that sortie left; one
