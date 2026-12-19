@@ -837,6 +837,38 @@ What Girquell settled:
   arrives, and taking it out is cheap: it is one function, `returnAt`. The clock, save version 3 and
   the 30-minute steps serve both models.
 
+**6c-3a built** *(2026-12-19)*. Behaviour is identical except for the clock wound back (equivalence
+identical against `94f0c8c`, with g++ and with clang++):
+
+- `GameState` keeps its own clock, `clock`, in game seconds, and its `scale`. `advanceClock` moves the
+  clock by the real seconds since `lastSeen` times the scale, and only when real time moves forward.
+  `catchUp` and `launchSortie` are handed the real clock (`RealClock`: the game passes `nowSeconds`, a
+  test its own), and `printSorties` reads `state.clock`. Before, only `catchUp` kept a clock wound back
+  from moving time: `launchSortie` and `printSorties` read the computer's as it was, so a party sent
+  with the date wound back came back at once. A party leaves at the clock moved on to the moment the
+  player says yes.
+- The scale is `ASCEND_TIME_SCALE` if it is set, otherwise the save's, and 10 for a new game
+  (`chooseTimeScale`). A variable that is not a whole number from 1 to 1000 stops the game as it
+  starts, and a save with a scale outside that range refuses to load. A new scale does not move the
+  sorties already out: what is stored is game time (`Sortie::leftAt`, which was `departedAt`), and the
+  scale only says how fast it runs from then on.
+- `Sortie::estimate`, in game minutes, is stored as they leave. For now it is `sortieMinutes`, and it
+  is what the waiting list counts down from; when they are really back still comes from
+  `sortieLength`. 6c-3b gives each its own formula.
+- The scout's report is copied into the `Sortie` as they leave (`Sortie::report`), and `enterFloor`
+  reads it from there: a scout sent up the same floor after them no longer changes what they find.
+- Save version 3: `clock` and `scale` at the top; `estimate` in each `[sortie]`, whose `departed` is
+  game seconds from now on; and a `[scoutreport]` block after a sortie that left with a scout's word.
+  A version 3 save without its clock, its scale or an estimate refuses to load, and so does one with a
+  clock or an estimate below 0, or a sortie that left after the clock. Versions 1 and 2 load at scale
+  1, so the game on disk does not speed up, with the clock at the last computer time they had seen
+  (`lastSeen`, or a departure after it): every sortie is due at the same second as before, and gets
+  `sortieMinutes` as its estimate and its floor's `[report]`. One of them with any of the new keys or
+  blocks refuses. `app/tests/game_clock.cpp` and `app/tests/sortie_report.cpp` check it;
+  `save_roundtrip` and `save_end` are on version 3.
+- Left for 6c-3b, as planned: `played` and `result`, refusing a version 1 or 2 save with a sortie
+  mid-floor, and the calendar itself.
+
 ### 2e — Personalities, and the closing measurement
 
 Only once there is somewhere to spend information does it matter *how good* the information is.
@@ -1083,7 +1115,8 @@ logs** say how the slope feels. Neither replaces the other.
 
 1. `SessionLog` records what the player types, not only what the game prints -- otherwise a log
    from someone else says what happened to them but never what they chose (backlog).
-2. A playtest value for `ASCEND_TIME_SCALE`, so a week of evenings reaches the curve.
+2. A playtest value for `ASCEND_TIME_SCALE`, so a week of evenings reaches the curve. *Decided
+   2026-12-19: 10, kept in the save, and back to 1 before the release; built in 6c-3a.*
 3. A way to collect `sessions/*.log` from the players.
 
 **And two housekeeping items that should not wait for any milestone:**
