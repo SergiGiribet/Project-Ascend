@@ -16,10 +16,12 @@
 //                   order they left: a long Hold on floor 1 sent first is back after a one-round Hold
 //                   on floor 2 sent at the same moment.
 //   5. jump      -- the same two sorties played minute by minute, with a save and a load every seven
-//                   minutes, or in one jump of a year, print the same and leave the same roster.
+//                   minutes, or in one jump of a year, print the same and leave the same roster -- but
+//                   for the line the jump starts with, as both come back in the run's first call
+//                   (6c-3c): "While you were away, 2 sorties came to an end."
 //   6. known     -- knownObjective: the floor's own objective if it has been climbed, the scout's
 //                   claim if one came back having seen it, and nothing otherwise. The estimate is
-//                   2 * 30 + 30 * the typical steps: Hold and Rescue their rounds, Slay 3, Retrieve 4,
+//                   2 * 30 + 30 * the typical steps: Hold and Rescue their rounds, Slay 3, Retrieve 2,
 //                   nothing known 4. launchSortie stores what was known, not what the floor is.
 //   7. save      -- version 4: played and result are kept, and a sortie continues as if never saved.
 //                   A version 4 save refuses a sortie without played or result, with an unknown result,
@@ -391,8 +393,13 @@ static void jump()
     year.outAfter(later);
     check(minute.state.sorties.empty() && cut.state.sorties.empty() && year.state.sorties.empty(),
           "jump: somebody is still out a year on");
-    check(minute.printed == year.printed, "jump: minute by minute does not print what one jump prints");
-    check(cut.printed == year.printed, "jump: with a save and a load every seven minutes, it does not print the same");
+    const std::string away = "\nWhile you were away, 2 sorties came to an end.\n";
+    check(year.printed.compare(0, away.size(), away) == 0,
+          "jump: both back in the run's first call, the jump does not start with \"While you were away\"");
+    const std::string told = year.printed.compare(0, away.size(), away) == 0 ? year.printed.substr(away.size())
+                                                                             : year.printed;
+    check(minute.printed == told, "jump: minute by minute does not print what one jump prints");
+    check(cut.printed == told, "jump: with a save and a load every seven minutes, it does not print the same");
     check(minute.roll() == year.roll() && cut.roll() == year.roll(),
           "jump: the roster is not the same: " + minute.roll() + " | " + cut.roll() + " | " + year.roll());
 }
@@ -427,7 +434,7 @@ static void known()
     check(estimateMinutes(Objective{ObjectiveType::Hold, 10, 4}) == 180, "known: Hold of 4 is not 60 + 120");
     check(estimateMinutes(Objective{ObjectiveType::Rescue, 10, 2}) == 120, "known: Rescue of 2 is not 60 + 60");
     check(estimateMinutes(Objective{ObjectiveType::Slay, 10, 0}) == 150, "known: Slay is not 60 + 90");
-    check(estimateMinutes(Objective{ObjectiveType::Retrieve, 10, 0}) == 180, "known: Retrieve is not 60 + 120");
+    check(estimateMinutes(Objective{ObjectiveType::Retrieve, 10, 0}) == 120, "known: Retrieve is not 60 + 60");
     check(estimateMinutes(std::nullopt) == 180, "known: nothing known is not 60 + 120");
 
     // At the door: a new floor that is really a Hold of 8 is expected like any unknown floor.

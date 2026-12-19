@@ -25,7 +25,8 @@
 //                       its number.
 //   5. old save      -- a save from before sorties had a number gives them the next ones in the order
 //                       of the list, the same ones every time it is loaded, and they survive a save.
-//   6. the camp      -- both back in one catchUp, each return followed by its own tick of the camp.
+//   6. the camp      -- both back in one catchUp, each return followed by its own tick of the camp,
+//                       after the line that says two came back (the run's first call, 6c-3c).
 //                       A tick that tells something ends that return's block, under a blank line and
 //                       "=== Meanwhile, at the training camp ==="; a quiet one (an empty camp, or
 //                       nobody levels up and nothing goes wrong) prints no heading at all.
@@ -173,8 +174,10 @@ static void sevenAndEight(int strength, const std::vector<Encounter> &encounters
             s.leftAt -= 150 * 60; // two and a half game hours ago
         // Both out: the waiting list gives each its own number, not the last one sent.
         const std::string waiting = listen("", [&] { printSorties(state, world.postings.barracks()); });
-        if (!has(waiting, "  Sortie 7: A went up to floor 4. Expected back ")
-            || !has(waiting, "  Sortie 8: B went up to floor 1. Expected back "))
+        // What follows the floor is waitLineOf's (8, two and a half hours out on a short floor, may
+        // already be late): only the number is this test's.
+        if (!has(waiting, "  Sortie 7: A went up to floor 4. ")
+            || !has(waiting, "  Sortie 8: B went up to floor 1. "))
             ++waitingWrong;
 
         const std::string first = listen("", [&] {
@@ -370,9 +373,17 @@ static void camp(const std::vector<Encounter> &encounters, const std::vector<Inj
             world.state.sorties.push_back(sortie);
         }
         std::mt19937 rng(seed);
-        const std::string out = listen("", [&] {
+        const std::string said = listen("", [&] {
             catchUp(world.postings, world.roster, world.state, encounters, injuries, rng, nowSeconds);
         });
+        // The run's first call, with two back: the line that says so comes first, then the returns.
+        const std::string away = "\nWhile you were away, 2 sorties came to an end.\n";
+        if (said.compare(0, away.size(), away) != 0)
+        {
+            ++wrong;
+            continue;
+        }
+        const std::string out = said.substr(away.size());
 
         std::vector<size_t> starts;
         for (size_t at = out.find("\n=== Sortie "); at != std::string::npos; at = out.find("\n=== Sortie ", at + 1))

@@ -700,7 +700,7 @@ exactly where an intervention would go, and the structure leaves room for it.
 |---|---|---|
 | 6c-1 | `resolveFloor` becomes `enterFloor` + a loop over `stepFloor`, **with identical behaviour** | pure refactor; proven with `app/tests/equivalence.sh` (1,080 sorties, output compared character for character against the commit before). The order of rng draws is the trap |
 | 6c-2 | `Sortie` carries the floor state and its rng; `advanceSortie` is one public call per step; the save stores a sortie stopped mid-floor | **identical behaviour** (equivalence against `1907bc6`); `app/tests/save_midfloor.cpp` stops a sortie at every point, saves, reloads and compares it with one that never stopped. `catchUp` still resolves a sortie whole when it is due: with no cost per step there is nothing yet to spread over time |
-| 6c-3 | Time per step: `catchUp` plays as many steps as the clock owes each sortie, on the sortie kept in `state.sorties`; the estimate, and `describeWait` showing it | decided 2026-12-19 (*6c-3 decided*, below): 30 game minutes a step and a fixed march of 30, the same for every mission and floor. Built in three steps, 6c-3a, 6c-3b and 6c-3c. The chronicle it needed is built -- see below |
+| 6c-3 | Time per step: `catchUp` plays as many steps as the clock owes each sortie, on the sortie kept in `state.sorties`; the estimate, and `describeWait` (`waitLineOf` since 6c-3c) showing it | decided 2026-12-19 (*6c-3 decided*, below): 30 game minutes a step and a fixed march of 30, the same for every mission and floor. Built in three steps, 6c-3a, 6c-3b and 6c-3c. The chronicle it needed is built -- see below |
 | 6c-4 | Recovery slower than a sortie | today `healRested` restores **full** health to everyone not in the tower whenever any sortie comes back, so rest is instant |
 
 **The chronicle comes before 6c-3** *(seen 2026-11-18, decided 2026-12-14, built 2026-12-16)*. A step
@@ -925,6 +925,35 @@ ignores the calendar); when a party is back, and in what order, changes on purpo
   in one jump of a year, `knownObjective` and the estimate, and save version 4.
 - Left for 6c-3c: all the text -- the line before "Send them in?", `waitLineOf`, the late line and
   "While you were away".
+
+**6c-3c built** *(2026-12-19)*. The text, and one number of the estimate. What happens on a floor is
+unchanged (equivalence identical against `2d29902`, with g++ and with clang++: `resolveSortie` prints
+none of these lines and does not read the estimate, which only the calendar does):
+
+- **Retrieve = 2** in the estimate's table (Girquell, on QA's proposal in #25). At 4, 91 % of the
+  living Retrieves came home early, and being late made a wipe 11 times likelier; at 2, 3 times (QA's
+  sweep in #25). `step_counts` on its grid, every mission together, now
+  gives P(dead | late) 0.09 with the floor known and 0.14 unknown, and P(late | alive) 0.55 and 0.34.
+- **Before "Send them in?"**: `They reckon on being back in about 3 hours.` -- the same number that is
+  stored as `Sortie::estimate`, in the waiting list's words and in real time at this run's scale.
+- **`waitLineOf(estimate, leftAt, now, scale)`**, pure, and what the waiting list prints after
+  `Sortie N: <party> went up to floor F.`. It counts the time left in REAL minutes (game seconds left
+  divided by the scale, a part of a minute counted whole): 10 or less "any time now", 30 or less
+  "within half an hour", 60 or less "within the hour", under 90 "in about an hour", otherwise "in
+  about N hours". It takes nothing of the sortie, so it cannot read `played`, `result` or anything
+  that happened up there.
+- **Late**: once the time gone by is past the estimate, strictly, the line is `They should have been
+  back by now.` A party back early carries no line: the punctuality line is in the backlog, to be
+  looked at after the playtest.
+- **"While you were away, N sorties came to an end."** before the first return, in the first
+  `catchUp` of a run (`GameState::caughtUpThisRun`, not saved) that brings two or more home.
+- `app/tests/wait_text.cpp` checks it: every band at its edges and at the second, the scale, late at
+  the estimate's second and the one after, the launch line, "While you were away" in the first call
+  and not in a later one -- and that the waiting list cannot be an oracle: the same sortie as it left,
+  entered, mid-floor, over and on its way down, or wiped, with another chronicle, essence, seed or
+  report, reads the same at every moment and both scales.
+- Left out, as planned: the question 4 PR, and the text for a party wiped whole (Girquell's open
+  question).
 
 ### 2e — Personalities, and the closing measurement
 

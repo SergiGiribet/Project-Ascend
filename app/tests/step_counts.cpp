@@ -5,7 +5,7 @@
 //
 //   - per mission, the steps each floor took (the calls after entering): mean, median, 90th
 //     percentile and most, next to what estimateMinutes counts for it. That is what the table in
-//     estimateMinutes is calibrated against: Hold and Rescue their rounds, Slay 3, Retrieve 4, and an
+//     estimateMinutes is calibrated against: Hold and Rescue their rounds, Slay 3, Retrieve 2, and an
 //     unknown floor 4;
 //   - with rule A of the wipe (returnAt), how often a party that is late -- back after its estimate,
 //     strictly -- is a party that is gone: P(dead | late), with the floor known (the estimate from its
