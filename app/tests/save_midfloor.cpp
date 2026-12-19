@@ -100,6 +100,7 @@ static void buildWorld(const Case &c, const std::vector<Injury> &injuries,
 {
     std::mt19937 genRng(static_cast<unsigned int>(c.seed * 7919 + c.percent));
     Generator gen("resources", genRng);
+    state.lastSeen = 1; // a version 3 save says when the game last looked (QA, #23): long ago
     barracks.create("A");
     const bool lastLegs = c.percent == LAST_LEGS;
     const int partySize = lastLegs ? 1 : 1 + c.seed % 4;
@@ -324,6 +325,7 @@ static int mixedUpChronicles(const std::vector<Encounter> &encounters, const std
         for (int callsB = 0; callsB <= 2; ++callsB)
         {
             GameState state;
+            state.lastSeen = 1; // a version 3 save says when the game last looked (QA, #23)
             Roster roster;
             Barracks barracks;
             const int calls[] = {callsA, callsB};

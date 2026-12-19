@@ -825,8 +825,9 @@ What Girquell settled:
   game minutes each way, instead of 15 per floor; (2) a floor taken with nobody back raises the
   record, but its essence stays up there ("What the floor paid them stays up there, with them."); (3)
   a clock wound forward by hand is accepted, even again and again: the game does not freeze, and a
-  return is never undone; (4) the playtest scale is 10, stored in the save, and back to 1 before the
-  release.
+  return is never undone; (4) the playtest scale is 10, stored in the save. *Revised the same day:
+  without `ASCEND_TIME_SCALE` the game runs at 1, normal speed; the playtest's 10 is
+  `ASCEND_TIME_SCALE=10`, and only a new game saves the variable (see 6c-3a built).*
 - **The model wanted is live command**: watching the incursion as it happens and giving the party
   orders. It is put off until there is visual content to watch. Its two halves are already out of
   Phase 2 -- *Player input while a sortie runs* and *Real-time visualisation*, under *Explicitly NOT
@@ -847,11 +848,20 @@ identical against `94f0c8c`, with g++ and with clang++):
   from moving time: `launchSortie` and `printSorties` read the computer's as it was, so a party sent
   with the date wound back came back at once. A party leaves at the clock moved on to the moment the
   player says yes.
-- The scale is `ASCEND_TIME_SCALE` if it is set, otherwise the save's, and 10 for a new game
-  (`chooseTimeScale`). A variable that is not a whole number from 1 to 1000 stops the game as it
-  starts, and a save with a scale outside that range refuses to load. A new scale does not move the
-  sorties already out: what is stored is game time (`Sortie::leftAt`, which was `departedAt`), and the
-  scale only says how fast it runs from then on.
+- The scale is the game's own and lives in the save. A new game starts at `ASCEND_TIME_SCALE` if it
+  is set, otherwise at the default, and saves it. The default is one named constant,
+  `GameState::NEW_GAME_SCALE`: **1, normal speed** *(Girquell, 2026-12-19)*. The playtest's 10 is
+  `ASCEND_TIME_SCALE=10`, and a test that needs 10 sets it or passes it in, never through the default.
+  **`ASCEND_TIME_SCALE` is never saved over a game that exists** *(Girquell, 2026-12-19)*: if it is
+  set, the clock runs at it for that run only (`GameState::scaleThisRun`, not saved), and the save
+  keeps the scale it had, so the next run without the variable goes back to it (`applyTimeScale`).
+  The time the game was closed is not part of the run: the clock first catches up to now at the
+  game's own scale, and only then does the variable take over *(QA, #24)*. Otherwise a variable left
+  set in the shell would bring a party back early, and a return is never undone. A
+  variable that is not a whole number from 1 to 1000 stops the game as it starts, and a save with a
+  scale outside that range refuses to load. A new scale does not move the sorties already out: what
+  is stored is game time (`Sortie::leftAt`, which was `departedAt`), and the scale only says how
+  fast it runs from then on.
 - `Sortie::estimate`, in game minutes, is stored as they leave. For now it is `sortieMinutes`, and it
   is what the waiting list counts down from; when they are really back still comes from
   `sortieLength`. 6c-3b gives each its own formula.
@@ -860,11 +870,15 @@ identical against `94f0c8c`, with g++ and with clang++):
 - Save version 3: `clock` and `scale` at the top; `estimate` in each `[sortie]`, whose `departed` is
   game seconds from now on; and a `[sortiereport]` block after a sortie that left with a scout's word.
   A version 3 save without its clock, its scale or an estimate refuses to load, and so does one with a
-  clock or an estimate below 0, or a sortie that left after the clock. Versions 1 and 2 load at scale
-  1, so the game on disk does not speed up, with the clock at the last computer time they had seen
-  (`lastSeen`, or a departure after it): every sortie is due at the same second as before, and gets
-  `sortieMinutes` as its estimate and its floor's `[report]`. One of them with any of the new keys or
-  blocks refuses. `app/tests/game_clock.cpp` and `app/tests/sortie_report.cpp` check it;
+  clock or an estimate below 0, or a sortie that left after the clock. So does one without `lastSeen`
+  or with it at 0 or below, and one with a sortie without its `departed` (QA, #23): the clock moves by
+  the real time since `lastSeen`, so without it every second since 1970 would count as gone by and
+  every sortie would be back at once. Versions 1 and 2 load at scale 1, so the game on disk does not
+  speed up, with the clock at the last computer time they had seen (`lastSeen`, or a departure after
+  it): every sortie is due at the same second as before, and gets `sortieMinutes` as its estimate and
+  its floor's `[report]`. They still load without `lastSeen` or with 0: the game wrote saves without
+  it before 6a, with no sortie out, and with a sortie out the clock is its departure. One of them with
+  any of the new keys or blocks refuses. `app/tests/game_clock.cpp` and `app/tests/sortie_report.cpp` check it;
   `save_roundtrip` and `save_end` are on version 3.
 - Left for 6c-3b, as planned: `played` and `result`, refusing a version 1 or 2 save with a sortie
   mid-floor, and the calendar itself.
@@ -1116,7 +1130,8 @@ logs** say how the slope feels. Neither replaces the other.
 1. `SessionLog` records what the player types, not only what the game prints -- otherwise a log
    from someone else says what happened to them but never what they chose (backlog).
 2. A playtest value for `ASCEND_TIME_SCALE`, so a week of evenings reaches the curve. *Decided
-   2026-12-19: 10, kept in the save, and back to 1 before the release; built in 6c-3a.*
+   2026-12-19: 10, as `ASCEND_TIME_SCALE=10`; without it the game runs at 1. The variable overrides
+   a game that exists for that run only, and is saved only by a new game. Built in 6c-3a.*
 3. A way to collect `sessions/*.log` from the players.
 
 **And two housekeeping items that should not wait for any milestone:**

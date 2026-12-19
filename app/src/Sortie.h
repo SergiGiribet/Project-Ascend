@@ -21,10 +21,11 @@ struct Fallen {
 // A party that is inside the tower right now.
 //
 // What is stored here is only what cannot be worked out again: the sortie's number, which party
-// went, where, when they left, what they were expected to take, what the scout had said and the seed -- and, once they are on the floor, where the floor
-// stands, where the rng's sequence has got to, the chronicle of the steps already played and the
-// party as it stands up there. How long the sortie takes and when they are due are worked out from
-// these whenever anyone asks, never stored.
+// went, where, when they left, what they were expected to take, what the scout had said and the
+// seed -- and, once they are on the floor, where the floor stands, where the rng's sequence has got
+// to, the chronicle of the steps already played and the party as it stands up there. How long the
+// sortie really takes and when they are due are worked out from these whenever anyone asks, never
+// stored.
 //
 // The base stays fully playable while a party is up there, and what happens up there reaches home
 // only when the party is back (decided 2026-12-16). So the sortie carries its party: as they enter,

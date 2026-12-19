@@ -29,6 +29,11 @@ the commit; when one grows into design, it moves to the [roadmap](roadmap.md).
   link and answers `not_found`, so the game starts a new game; and the first save renames its `.tmp`
   over `save.txt`, which replaces the link itself with a regular file holding the new game. The save
   on the drive is not touched, but the link to it is gone. Checked 2026-12-19 on `94f0c8c`.
+- Minor (QA, #23): **the save reads a number with anything after it as the number.** `scale 10x`
+  loads as 10, because every numeric key goes through `std::stoi`/`std::stoll`, which stop at the
+  first character that is not a digit. `ASCEND_TIME_SCALE` is read strictly (digits only), so the two
+  disagree. It is how the whole loader reads numbers, not something of the clock; a fix would read
+  every number strictly at once.
 - ~~**`loadGame` accepts a save that stops between two blocks, or an empty one**~~ -- fixed in
   `046d6b4` (6c-3): the save is version 2 and ends with an `[end]` line; a version 2 save without it,
   or with anything after it, refuses to load, and so does a file with no version line, an empty one

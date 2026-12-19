@@ -80,8 +80,9 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 //       lines after it, or loading throws std::runtime_error: it stopped early, and whatever was after
 //       the cut is not guessed at. A version 1 save, from before the marker, loads without one and is
 //       refused with one.
-//       A version 3 save has to say the game clock and its scale ("clock", "scale"), or loading
-//       throws std::runtime_error. A version 1 or 2 save, from before the clock, is refused with
+//       A version 3 save has to say the game clock and its scale ("clock", "scale"), and the last
+//       computer time the game saw ("lastSeen", above 0), and each of its sorties when it left
+//       ("departed"), or loading throws std::runtime_error. A version 1 or 2 save, from before the clock, is refused with
 //       either; it loads at scale 1, the one it was played at, with the clock at the last computer
 //       time it had seen (lastSeen, or a sortie's departure if one is later), so that every sortie is
 //       due at the same moment as before. Whatever the version, loading throws std::runtime_error if
@@ -92,8 +93,9 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 //       A [sortiereport] block after a [sortie] is what the scout had said as that sortie left; one
 //       before any [sortie] throws std::runtime_error, and so do two for one sortie and one in a
 //       save older than version 3. A sortie from such a save gets the [report] of its floor, if
-//       there is one. The scale loaded is the save's; ASCEND_TIME_SCALE is
-//       main's business (chooseTimeScale), not this function's. Parties are
+//       there is one. The scale loaded and written is the game's own,
+//       state.scale; state.scaleThisRun is never written, and ASCEND_TIME_SCALE is main's
+//       business (applyTimeScale), not this function's. Parties are
 //       written after the units they hold, and so is the training camp, so that every member
 //       already exists on the roster by the time something asks for it.
 //       A sortie from a save older than Sortie::number gets the next numbers in
