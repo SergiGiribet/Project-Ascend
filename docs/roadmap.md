@@ -854,7 +854,10 @@ identical against `94f0c8c`, with g++ and with clang++):
   `ASCEND_TIME_SCALE=10`, and a test that needs 10 sets it or passes it in, never through the default.
   **`ASCEND_TIME_SCALE` is never saved over a game that exists** *(Girquell, 2026-12-19)*: if it is
   set, the clock runs at it for that run only (`GameState::scaleThisRun`, not saved), and the save
-  keeps the scale it had, so the next run without the variable goes back to it (`applyTimeScale`). A
+  keeps the scale it had, so the next run without the variable goes back to it (`applyTimeScale`).
+  The time the game was closed is not part of the run: the clock first catches up to now at the
+  game's own scale, and only then does the variable take over *(QA, #24)*. Otherwise a variable left
+  set in the shell would bring a party back early, and a return is never undone. A
   variable that is not a whole number from 1 to 1000 stops the game as it starts, and a save with a
   scale outside that range refuses to load. A new scale does not move the sorties already out: what
   is stored is game time (`Sortie::leftAt`, which was `departedAt`), and the scale only says how
