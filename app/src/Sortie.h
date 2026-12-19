@@ -11,6 +11,15 @@
 #include <string>
 #include <vector>
 
+// What one step of a floor came to. Ongoing goes first on purpose: it is what a forgotten
+// initialisation gets, and one step too many costs a round, while a floor wrongly taken is a
+// reward nobody earned.
+enum class StepResult {
+    Ongoing,            // the floor is not over: call again
+    Cleared,            // the floor is taken, even if it took them afterwards (see clearFloor)
+    Lost,               // the floor held them: wiped, driven off, or out of rounds
+};
+
 // One of the party who fell up there: the grave as it will read, made at the moment of the fall, and
 // which unit it was, so that the roster knows who to let go of once home hears of it.
 struct Fallen {
@@ -22,10 +31,10 @@ struct Fallen {
 //
 // What is stored here is only what cannot be worked out again: the sortie's number, which party
 // went, where, when they left, what they were expected to take, what the scout had said and the
-// seed -- and, once they are on the floor, where the floor stands, where the rng's sequence has got
-// to, the chronicle of the steps already played and the party as it stands up there. How long the
-// sortie really takes and when they are due are worked out from these whenever anyone asks, never
-// stored.
+// seed -- and, once they are on the floor, how many calls they have played and what the last one
+// came to, where the floor stands, where the rng's sequence has got to, the chronicle of the steps
+// already played and the party as it stands up there. When each step is owed and when they are back
+// are worked out from these whenever anyone asks (returnAt), never stored.
 //
 // The base stays fully playable while a party is up there, and what happens up there reaches home
 // only when the party is back (decided 2026-12-16). So the sortie carries its party: as they enter,
@@ -54,8 +63,9 @@ struct Sortie {
                                     // scale changed later does not move it (advanceClock).
     int estimate = 0;               // How long the player was told to expect, in GAME minutes, fixed
                                     // as they leave: what the waiting list counts down from. It is
-                                    // not when they are back -- that comes out of the sortie itself.
-                                    // For now both are sortieMinutes; 6c-3b gives each its own.
+                                    // not when they are back -- that comes out of the sortie itself
+                                    // (returnAt) -- but what was known as they left (estimateMinutes
+                                    // of knownObjective). Above 0: the march alone is an hour.
     std::optional<Report> report;   // What a scout had said about the floor when they left, if anyone
                                     // had: copied from GameState::floorReports as they go, so that a
                                     // scout sent up after them cannot change what they find (it is
@@ -63,6 +73,12 @@ struct Sortie {
     unsigned int seed = 0;          // Seeds rng when the party enters the floor, and only then, so the
                                     // sortie is reproducible and does NOT depend on what the player did
                                     // at home while they were away.
+    int played = 0;                 // How many times advanceSortie has been called on it, entering
+                                    // included: 0 until they enter, and the next call is owed at
+                                    // leftAt + MARCH_MINUTES + STEP_MINUTES * played (catchUp).
+    StepResult result = StepResult::Ongoing;  // What the last call came to. Once it is not Ongoing
+                                    // the floor is over, no call is owed any more, and the party is
+                                    // on its way down, or the news of them is (returnAt).
     std::optional<FloorState> fs;   // nullopt until the party enters the floor; from then on, where
                                     // the floor stands between one step and the next.
     std::mt19937 rng;               // Means nothing until fs has a value: entering seeds it from seed,
