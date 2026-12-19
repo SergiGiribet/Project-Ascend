@@ -28,7 +28,8 @@
 //                  scout's report. Only the estimate, the departure, the clock and the scale move it.
 //   5. launch   -- before "Send them in?", the line the party leaves with: "They reckon on being
 //                  back in about 3 hours." with the estimate it leaves with (a Retrieve known, 2
-//                  hours), in real minutes at this run's scale; said whether they go or not.
+//                  hours), in real minutes at this run's scale; said whether they go or not. A floor
+//                  nobody has seen reads the same whatever it really is.
 //   6. away     -- the first catchUp of a run that brings two sorties or more home says so first:
 //                  "While you were away, N sorties came to an end." One alone, or a later call, or
 //                  two back in a later call, says nothing; a game loaded again is a new run.
@@ -294,6 +295,20 @@ static void launch()
     check(no.find("They reckon on being back in about 3 hours.\nSend them in?") != std::string::npos
               && held.state.sorties.empty(),
           "launch: held back, the line was not said before the question: " + no);
+
+    // A floor nobody has seen is reckoned like any other, whatever it really is: a Retrieve (120, "about 2
+    // hours") or a Hold of 8 rounds (300, "about 5 hours") up there still reads "about 3 hours" (QA, #26).
+    for (const Objective &real : {Objective{ObjectiveType::Retrieve, 5, 0}, Objective{ObjectiveType::Hold, 5, 8}})
+    {
+        World unseen;
+        unseen.state.floorObjectives[1] = real;
+        const std::string guess = unseen.send(1000);
+        check(guess.find("They reckon on being back in about 3 hours.\nSend them in?") != std::string::npos,
+              "launch: an unseen floor that is really a " + describeObjective(real)
+                  + " is not reckoned like any unseen floor: " + guess);
+        check(unseen.state.sorties.size() == 1 && unseen.state.sorties[0].estimate == 180,
+              "launch: an unseen floor does not leave with 180 minutes");
+    }
 
     // A Retrieve on a floor already climbed: 120 minutes, two hours.
     World known;
