@@ -700,7 +700,7 @@ exactly where an intervention would go, and the structure leaves room for it.
 |---|---|---|
 | 6c-1 | `resolveFloor` becomes `enterFloor` + a loop over `stepFloor`, **with identical behaviour** | pure refactor; proven with `app/tests/equivalence.sh` (1,080 sorties, output compared character for character against the commit before). The order of rng draws is the trap |
 | 6c-2 | `Sortie` carries the floor state and its rng; `advanceSortie` is one public call per step; the save stores a sortie stopped mid-floor | **identical behaviour** (equivalence against `1907bc6`); `app/tests/save_midfloor.cpp` stops a sortie at every point, saves, reloads and compares it with one that never stopped. `catchUp` still resolves a sortie whole when it is due: with no cost per step there is nothing yet to spread over time |
-| 6c-3 | Time per step: `catchUp` plays as many steps as the clock owes each sortie, on the sortie kept in `state.sorties`; the estimate, and `describeWait` showing it | open: what a step costs, and whether it depends on floor or mission. The chronicle it needed is built -- see below |
+| 6c-3 | Time per step: `catchUp` plays as many steps as the clock owes each sortie, on the sortie kept in `state.sorties`; the estimate, and `describeWait` showing it | decided 2026-12-19 (*6c-3 decided*, below): 30 game minutes a step and a fixed march of 30, the same for every mission and floor. Built in three steps, 6c-3a, 6c-3b and 6c-3c. The chronicle it needed is built -- see below |
 | 6c-4 | Recovery slower than a sortie | today `healRested` restores **full** health to everyone not in the tower whenever any sortie comes back, so rest is instant |
 
 **The chronicle comes before 6c-3** *(seen 2026-11-18, decided 2026-12-14, built 2026-12-16)*. A step
@@ -806,6 +806,37 @@ is handled; rest starts when the party is back, not when the player opens the ga
   home, and the save on disk holds it when the window is closed. The parties and camp submenus do
   not call it.
 
+**6c-3 decided** *(team debate 2026-12-18, answered by Girquell 2026-12-19)*. The team's design for
+the time per step is accepted as it stands. It is built in three steps, each a PR of its own: **6c-3a**,
+the game clock (`GameState::clock` and `scale`, the real clock injected into `catchUp` and
+`launchSortie`), the estimate and the scout's report stored on the `Sortie`, and save version 3, with
+identical behaviour except for the clock wound back; **6c-3b**, the calendar -- steps and march of 30
+game minutes, `catchUp` in two phases, `returnAt` with the wipe rule, and the estimate from what the
+player knew (`knownObjective`); **6c-3c**, only the text -- the line before "Send them in?", the wait,
+the late line and "While you were away". The debate's question 4 comes after, in a PR of its own.
+What Girquell settled:
+
+- **The wipe rule is A.** The march back grows with the wounded, `30 + 30 * wounded / size` minutes,
+  and the news of a party that died arrives at `max(estimate + 30, end of the last step + 60)`. The
+  other rule (B: no longer march for the wounded, the news at `max(end + 30, estimate)`) makes late
+  mean "alive": in an unscouted Hold a living party plays every round and comes back late, while a
+  wipe comes back on the estimate. With A the living and the dead mix.
+- **The four points the whole team agreed on are confirmed as they are:** (1) a fixed march of 30
+  game minutes each way, instead of 15 per floor; (2) a floor taken with nobody back raises the
+  record, but its essence stays up there ("What the floor paid them stays up there, with them."); (3)
+  a clock wound forward by hand is accepted, even again and again: the game does not freeze, and a
+  return is never undone; (4) the playtest scale is 10, stored in the save, and back to 1 before the
+  release.
+- **The model wanted is live command**: watching the incursion as it happens and giving the party
+  orders. It is put off until there is visual content to watch. Its two halves are already out of
+  Phase 2 -- *Player input while a sortie runs* and *Real-time visualisation*, under *Explicitly NOT
+  in Phase 2* -- and this is where it is said that they are the model the game is heading for.
+- **So the wipe rule is provisional.** It only makes sense while the player cannot see the tower:
+  watched live, holding back the news of a death would be lying to the player. Until then A is used,
+  because with B being late would mean "alive". It goes when the player's input during a sortie
+  arrives, and taking it out is cheap: it is one function, `returnAt`. The clock, save version 3 and
+  the 30-minute steps serve both models.
+
 ### 2e — Personalities, and the closing measurement
 
 Only once there is somewhere to spend information does it matter *how good* the information is.
@@ -851,10 +882,13 @@ Named here because the vision is much larger than the phase, and scope creep is 
   2d-6 now; the reasons they were once out (no save, a genre change) are recorded in those
   sections.
 - **Player input while a sortie runs.** Its seam is built in 2d-6 (between steps); the feature is
-  not. Every decision in Phase 2 is made at entry or by the party.
+  not. Every decision in Phase 2 is made at entry or by the party. It is, with the real-time
+  visualisation below, the model the game is heading for (Girquell, 2026-12-19): **live command**,
+  watching the incursion as it happens and giving the party orders, put off until there is visual
+  content. When it arrives, 6c-3's wipe rule goes (2d-6, *6c-3 decided*).
 - Armory, shop, items, equipment. Phase 3 — but note 2d-1 is the seam they plug into.
 - Real-time visualisation of a floor resolving. Presentation layer, and it wants the abstracted
-  resolution to be settled first.
+  resolution to be settled first. It is what the player would watch under live command (above).
 - Unit autonomy, and the tower's persistent memory (both below).
 
 ### Beyond Phase 2

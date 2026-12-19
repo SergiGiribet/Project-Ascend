@@ -24,6 +24,11 @@ the commit; when one grows into design, it moves to the [roadmap](roadmap.md).
 - Minor: in `GameState.h` the comment on `essence` is split in two by the one on `nextUnitId`.
 - Minor, style: `disbandParty` and `awayUnitIds` open their brace on the signature line, and
   `disbandParty` writes `for(` -- the rest of the file does neither.
+- Minor (QA, #22): **a `save.txt` that is a symbolic link to a drive that is not mounted is taken
+  for a first run, without a word.** `loadGame` asks `std::filesystem::status`, which follows the
+  link and answers `not_found`, so the game starts a new game; and the first save renames its `.tmp`
+  over `save.txt`, which replaces the link itself with a regular file holding the new game. The save
+  on the drive is not touched, but the link to it is gone. Checked 2026-12-19 on `94f0c8c`.
 - ~~**`loadGame` accepts a save that stops between two blocks, or an empty one**~~ -- fixed in
   `046d6b4` (6c-3): the save is version 2 and ends with an `[end]` line; a version 2 save without it,
   or with anything after it, refuses to load, and so does a file with no version line, an empty one
