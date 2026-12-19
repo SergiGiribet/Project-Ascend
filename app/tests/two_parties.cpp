@@ -174,8 +174,10 @@ static void sevenAndEight(int strength, const std::vector<Encounter> &encounters
             s.leftAt -= 150 * 60; // two and a half game hours ago
         // Both out: the waiting list gives each its own number, not the last one sent.
         const std::string waiting = listen("", [&] { printSorties(state, world.postings.barracks()); });
-        if (!has(waiting, "  Sortie 7: A went up to floor 4. Expected back ")
-            || !has(waiting, "  Sortie 8: B went up to floor 1. Expected back "))
+        // What follows the floor is waitLineOf's (8, two and a half hours out on a short floor, may
+        // already be late): only the number is this test's.
+        if (!has(waiting, "  Sortie 7: A went up to floor 4. ")
+            || !has(waiting, "  Sortie 8: B went up to floor 1. "))
             ++waitingWrong;
 
         const std::string first = listen("", [&] {
