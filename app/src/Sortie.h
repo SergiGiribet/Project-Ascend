@@ -48,7 +48,7 @@ struct Sortie {
                                     // Kept valid across disbands by disbandParty, which is the only
                                     // thing allowed to make indices shift.
     int floor = 0;                  // Which floor they went to.
-    long long departedAt = 0;       // nowSeconds() at the moment they left. Real time, not game time.
+    long long leftAt = 0;           // nowSeconds() at the moment they left. Real time, not game time.
     unsigned int seed = 0;          // Seeds rng when the party enters the floor, and only then, so the
                                     // sortie is reproducible and does NOT depend on what the player did
                                     // at home while they were away.

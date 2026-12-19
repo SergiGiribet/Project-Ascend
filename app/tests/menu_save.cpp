@@ -552,7 +552,7 @@ static void writeDue()
     sortie.number = ++state.incursionCount;
     sortie.partyIndex = 0;
     sortie.floor = 1;
-    sortie.departedAt = 1;
+    sortie.leftAt = 1;
     sortie.seed = 12345;
     state.sorties.push_back(sortie);
     state.lastSeen = 0;
@@ -660,7 +660,7 @@ static void writeTowerDue()
     sortie.partyIndex = 0;
     sortie.floor = 1;
     towerDueAt = nowSeconds() + 2;
-    sortie.departedAt = towerDueAt - realSeconds(2 * 15 * 1 + 60);
+    sortie.leftAt = towerDueAt - realSeconds(2 * 15 * 1 + 60);
     sortie.seed = 12345;
     state.sorties.push_back(sortie);
     state.lastSeen = 0;

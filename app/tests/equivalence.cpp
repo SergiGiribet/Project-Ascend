@@ -185,7 +185,6 @@ int main()
                 giveNumber(sortie, state, 0);
                 sortie.partyIndex = 0;
                 sortie.floor = floor;
-                sortie.departedAt = 0;
                 sortie.seed = static_cast<unsigned int>(seed * 104729 + difficulty * 31 + static_cast<int>(type));
 
                 const int essenceBefore = state.essence;

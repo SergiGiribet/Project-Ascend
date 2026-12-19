@@ -143,7 +143,7 @@ static void buildWorld(const Case &c, const std::vector<Injury> &injuries,
     sortie.number = ++state.incursionCount; // as launchSortie does; without one, loading would give it one
     sortie.partyIndex = 0;
     sortie.floor = floor;
-    sortie.departedAt = 0;
+    sortie.leftAt = 0;
     sortie.seed = static_cast<unsigned int>(c.seed * 104729 + difficulty * 31 + static_cast<int>(c.type));
     state.sorties.push_back(sortie);
 }

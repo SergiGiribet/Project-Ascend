@@ -535,10 +535,10 @@ static int sortieLength(const Sortie &sortie)
     return sortieMinutes(sortie.floor);
 }
 
-// The moment the party is back, in REAL seconds -- the same clock as departedAt and nowSeconds().
+// The moment the party is back, in REAL seconds -- the same clock as leftAt and nowSeconds().
 static long long dueAt(const Sortie &sortie)
 {
-    return sortie.departedAt + realSeconds(sortieLength(sortie));
+    return sortie.leftAt + realSeconds(sortieLength(sortie));
 }
 
 // A cleared floor still lets the tower take its cut. This used to live inside the "advances with
@@ -1101,7 +1101,7 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
     sortie.number       = ++state.incursionCount; // only now: holding back must not spend one
     sortie.partyIndex   = partyIndex;
     sortie.floor        = startFloor;
-    sortie.departedAt   = nowSeconds();
+    sortie.leftAt       = nowSeconds();
     sortie.seed         = static_cast<unsigned int>(rng());
     // The number is said now, so the player has it to look for in the waiting list, the heading and
     // the graves (decided 2026-12-16).
@@ -1215,7 +1215,7 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 // forwards, from a departure and a clock.
 static int minutesLeft(const Sortie &sortie, long long now)
 {
-    long long elapsed = (now - sortie.departedAt) * timeScale() / 60;
+    long long elapsed = (now - sortie.leftAt) * timeScale() / 60;
     int left = sortieLength(sortie) - static_cast<int>(elapsed);
     return left > 0 ? left : 0;
 }

@@ -189,7 +189,7 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
         out << "number " << s.number << "\n";
         out << "party " << s.partyIndex << "\n";
         out << "floor " << s.floor << "\n";
-        out << "departed " << s.departedAt << "\n";
+        out << "departed " << s.leftAt << "\n";
         out << "seed " << s.seed << "\n";
         if (carriesParty(s))
             out << "essence " << s.essence << "\n";
@@ -829,7 +829,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             if (key == "number")            onSortie.number     = std::stoi(value);
             else if (key == "party")        onSortie.partyIndex = std::stoi(value);
             else if (key == "floor")        onSortie.floor      = std::stoi(value);
-            else if (key == "departed")     onSortie.departedAt = std::stoll(value);
+            else if (key == "departed")     onSortie.leftAt = std::stoll(value);
             else if (key == "seed")         onSortie.seed       = static_cast<unsigned int>(std::stoul(value));
             else if (key == "essence")      onSortie.essence    = std::stoi(value);
             else if (key == "chronicle")    onSortie.chronicle += value + "\n";

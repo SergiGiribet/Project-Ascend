@@ -168,7 +168,7 @@ static std::string completeSave()
     sortie.number = 4;
     sortie.partyIndex = first;
     sortie.floor = 1;
-    sortie.departedAt = 4900;
+    sortie.leftAt = 4900;
     sortie.seed = 77;
     state.sorties.push_back(sortie);
 

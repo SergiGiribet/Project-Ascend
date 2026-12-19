@@ -109,7 +109,7 @@ int main()
             Sortie sortie;
             sortie.partyIndex = party;
             sortie.floor = 1;
-            sortie.departedAt = 0;
+            sortie.leftAt = 0;
             sortie.seed = seed;
             state.sorties.push_back(sortie);
             std::mt19937 rng(42);
@@ -171,7 +171,7 @@ int main()
             Sortie sortie;
             sortie.partyIndex = party;
             sortie.floor = 1;
-            sortie.departedAt = 0;
+            sortie.leftAt = 0;
             sortie.seed = seed;
             state.sorties.push_back(sortie);
             std::vector<Postings::Moved> moved;

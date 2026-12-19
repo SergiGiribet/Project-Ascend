@@ -167,7 +167,7 @@ static void sevenAndEight(int strength, const std::vector<Encounter> &encounters
         if (state.sorties.size() != 2)
             return; // already reported by send
         for (Sortie &s : state.sorties)
-            s.departedAt -= realSeconds(120);
+            s.leftAt -= realSeconds(120);
         // Both out: the waiting list gives each its own number, not the last one sent.
         const std::string waiting = listen("", [&] { printSorties(state, world.postings.barracks()); });
         if (!has(waiting, "  Sortie 7: A went up to floor 4. Expected back ")
@@ -180,7 +180,7 @@ static void sevenAndEight(int strength, const std::vector<Encounter> &encounters
         if (state.sorties.size() != 1)
             ++early;
         else
-            state.sorties.at(0).departedAt = 0;
+            state.sorties.at(0).leftAt = 0;
         const std::string second = listen("", [&] {
             catchUp(world.postings, world.roster, state, encounters, injuries, rng);
         });
@@ -220,7 +220,7 @@ static std::string bothDue(long long eightLeft, const std::vector<Encounter> &en
         sortie.number = number;
         sortie.partyIndex = number - 7;
         sortie.floor = 2;
-        sortie.departedAt = number == 7 ? 1000 : eightLeft;
+        sortie.leftAt = number == 7 ? 1000 : eightLeft;
         sortie.seed = static_cast<unsigned int>(number);
         world.state.sorties.push_back(sortie);
     }
@@ -361,7 +361,7 @@ static void camp(const std::vector<Encounter> &encounters, const std::vector<Inj
             sortie.number = number;
             sortie.partyIndex = number - 7;
             sortie.floor = 2;
-            sortie.departedAt = number == 7 ? 1000 : 2000;
+            sortie.leftAt = number == 7 ? 1000 : 2000;
             sortie.seed = seed * 2 + static_cast<unsigned int>(number);
             world.state.sorties.push_back(sortie);
         }
