@@ -16,7 +16,7 @@
 // it, as they always have: for those, a file that stops between two blocks cannot be told apart from
 // one that is whole. Version 3 (6c-3a) adds the game clock: "clock" and "scale" at the top, and a
 // sortie's "departed" is the game clock's from then on, no longer the computer's; each sortie's
-// "estimate", in game minutes; and a [scoutreport] block after a sortie that left with a scout's word.
+// "estimate", in game minutes; and a [sortiereport] block after a sortie that left with a scout's word.
 static const int SAVE_VERSION = 3;
 static const std::string END_MARKER = "[end]";
 
@@ -91,7 +91,7 @@ static void writeUnit(std::ofstream &out, const Unit &u)
 }
 
 // The fields of one scout's report, with the same rule as writeUnit: a [report] says first which floor
-// it is about, a [scoutreport] belongs to the sortie before it.
+// it is about, a [sortiereport] belongs to the sortie before it.
 static void writeReport(std::ofstream &out, const Report &r)
 {
     if (!r.scout.empty())
@@ -263,7 +263,7 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
         // the party it carries, so that it is read into the right sortie as the [climber]s are.
         if (s.report)
         {
-            out << "\n[scoutreport]\n";
+            out << "\n[sortiereport]\n";
             writeReport(out, *s.report);
         }
 
@@ -726,11 +726,11 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
         }
         else if (section == "report")
             state.floorReports[onReport.n] = buildReport(onReport);
-        else if (section == "scoutreport")
+        else if (section == "sortiereport")
         {
             Sortie &sortie = lastSortie();
             if (sortie.report)
-                throw std::runtime_error("Save file has two [scoutreport] blocks for sortie "
+                throw std::runtime_error("Save file has two [sortiereport] blocks for sortie "
                                          + std::to_string(sortie.number));
             sortie.report = buildReport(onReport);
         }
@@ -858,13 +858,13 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             continue;
         }
 
-        if (line == "[scoutreport]")
+        if (line == "[sortiereport]")
         {
             if (version < 3)
                 throw std::runtime_error("Save file is version " + std::to_string(version)
-                                         + " and has a [scoutreport] block");
+                                         + " and has a [sortiereport] block");
             closeSection();
-            section = "scoutreport";
+            section = "sortiereport";
             onReport = PendingReport();
             continue;
         }
@@ -1038,7 +1038,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             continue;
         }
 
-        if (section == "report" || section == "scoutreport")
+        if (section == "report" || section == "sortiereport")
         {
             if (key == "n" && section == "report") onReport.n = std::stoi(value);
             else if (key == "scout")               onReport.scout = value;

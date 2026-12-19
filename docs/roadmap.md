@@ -858,7 +858,7 @@ identical against `94f0c8c`, with g++ and with clang++):
 - The scout's report is copied into the `Sortie` as they leave (`Sortie::report`), and `enterFloor`
   reads it from there: a scout sent up the same floor after them no longer changes what they find.
 - Save version 3: `clock` and `scale` at the top; `estimate` in each `[sortie]`, whose `departed` is
-  game seconds from now on; and a `[scoutreport]` block after a sortie that left with a scout's word.
+  game seconds from now on; and a `[sortiereport]` block after a sortie that left with a scout's word.
   A version 3 save without its clock, its scale or an estimate refuses to load, and so does one with a
   clock or an estimate below 0, or a sortie that left after the clock. Versions 1 and 2 load at scale
   1, so the game on disk does not speed up, with the clock at the last computer time they had seen

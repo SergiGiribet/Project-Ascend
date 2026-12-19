@@ -15,7 +15,7 @@
 // something else came or went with a report the party never heard.
 //
 // The rule: launchSortie copies the floor's report into the Sortie as they leave, and entering reads it
-// from there. The save keeps it, in a [scoutreport] block after its [sortie]; a sortie from a save older
+// from there. The save keeps it, in a [sortiereport] block after its [sortie]; a sortie from a save older
 // than that gets its floor's [report] as it loads.
 //
 // Scenarios (floor 1 is a Hold; a lying scout says Slay, an honest one says Hold):
@@ -26,8 +26,8 @@
 //   4. saved      -- left with the lie, saved and loaded, and the lie forgotten at home: entering reads
 //                    exactly as it does for the sortie that was never saved; the save has the block.
 //   5. old        -- a version 2 save with a sortie waiting and a lie about its floor: the sortie gets
-//                    the lie as it loads. A version 2 save with a [scoutreport] block refuses.
-//   6. damaged    -- a [scoutreport] before any [sortie], two for one sortie, or one with an unknown
+//                    the lie as it loads. A version 2 save with a [sortiereport] block refuses.
+//   6. damaged    -- a [sortiereport] before any [sortie], two for one sortie, or one with an unknown
 //                    objective type refuse to load.
 #include "Incursion.h"
 #include "SaveGame.h"
@@ -228,8 +228,8 @@ static void saved()
     const std::string save = savedWithLie(w);
     if (w.state.sorties.empty())
         return;
-    check(has(save, "\n[scoutreport]\nscout Corvin\nscoutId 2\nsawObjective 1\nsawDanger 1\nbias 0\nclaimedType 0\n"),
-          "saved: the save has no [scoutreport] block with the lie");
+    check(has(save, "\n[sortiereport]\nscout Corvin\nscoutId 2\nsawObjective 1\nsawDanger 1\nbias 0\nclaimedType 0\n"),
+          "saved: the save has no [sortiereport] block with the lie");
 
     Loaded l;
     loadText(save, l);
@@ -252,13 +252,13 @@ static void saved()
 }
 
 // What a version 2 save of `save` (a version 3 one) would have been: no clock, no scale, no estimate,
-// no [scoutreport] -- and the lie only in the floor's [report].
+// no [sortiereport] -- and the lie only in the floor's [report].
 static std::string asVersion2(std::string save)
 {
     save = replaceFirst(save, "version 3\n", "version 2\n");
     save = replaceFirst(save, "\nclock 0\nscale 1\n", "\n");
     save = replaceFirst(save, "\nestimate 90\n", "\n");
-    const size_t at = save.find("\n[scoutreport]\n");
+    const size_t at = save.find("\n[sortiereport]\n");
     const size_t end = save.find("\n\n", at + 1);
     return save.erase(at, end - at);
 }
@@ -268,32 +268,32 @@ static void old()
     World w;
     const std::string save = savedWithLie(w);
     const std::string v2 = asVersion2(save);
-    check(has(v2, "\n[report]\nn 1\nscout Corvin\n") && !has(v2, "scoutreport"),
+    check(has(v2, "\n[report]\nn 1\nscout Corvin\n") && !has(v2, "sortiereport"),
           "old: the version 2 save is not what it should be");
     Loaded l;
     loadText(v2, l);
     check(l.outcome == "loaded" && l.state.sorties.size() == 1 && sameReport(l.state.sorties[0].report, LIE),
           "old: a version 2 sortie does not get its floor's report as it loads: " + l.outcome);
 
-    const std::string withBlock = replaceFirst(v2, "\n[end]\n", "\n[scoutreport]\nscout Corvin\n\n[end]\n");
-    check(outcomeOf(withBlock) == "runtime_error: Save file is version 2 and has a [scoutreport] block",
-          "old: a version 2 save with a [scoutreport] block gives \"" + outcomeOf(withBlock) + "\"");
+    const std::string withBlock = replaceFirst(v2, "\n[end]\n", "\n[sortiereport]\nscout Corvin\n\n[end]\n");
+    check(outcomeOf(withBlock) == "runtime_error: Save file is version 2 and has a [sortiereport] block",
+          "old: a version 2 save with a [sortiereport] block gives \"" + outcomeOf(withBlock) + "\"");
 }
 
 static void damaged()
 {
     World w;
     const std::string save = savedWithLie(w);
-    const std::string first = replaceFirst(save, "\n[party]\n", "\n[scoutreport]\nscout Corvin\n\n[party]\n");
-    check(outcomeOf(first) == "runtime_error: Save file has a [scoutreport] block before any [sortie]",
-          "damaged: a [scoutreport] before any [sortie] gives \"" + outcomeOf(first) + "\"");
-    const std::string twice = replaceFirst(save, "\n[end]\n", "\n[scoutreport]\nscout Dagny\n\n[end]\n");
-    check(outcomeOf(twice) == "runtime_error: Save file has two [scoutreport] blocks for sortie 1",
-          "damaged: two [scoutreport] blocks for one sortie give \"" + outcomeOf(twice) + "\"");
-    const std::string block = "\n[scoutreport]\nscout Corvin\nscoutId 2\nsawObjective 1\nsawDanger 1\nbias 0\nclaimedType ";
+    const std::string first = replaceFirst(save, "\n[party]\n", "\n[sortiereport]\nscout Corvin\n\n[party]\n");
+    check(outcomeOf(first) == "runtime_error: Save file has a [sortiereport] block before any [sortie]",
+          "damaged: a [sortiereport] before any [sortie] gives \"" + outcomeOf(first) + "\"");
+    const std::string twice = replaceFirst(save, "\n[end]\n", "\n[sortiereport]\nscout Dagny\n\n[end]\n");
+    check(outcomeOf(twice) == "runtime_error: Save file has two [sortiereport] blocks for sortie 1",
+          "damaged: two [sortiereport] blocks for one sortie give \"" + outcomeOf(twice) + "\"");
+    const std::string block = "\n[sortiereport]\nscout Corvin\nscoutId 2\nsawObjective 1\nsawDanger 1\nbias 0\nclaimedType ";
     const std::string unknown = replaceFirst(save, block + "0\n", block + "9\n");
     check(outcomeOf(unknown) == "runtime_error: Save file has an unknown objective type: 9",
-          "damaged: a [scoutreport] with objective type 9 gives \"" + outcomeOf(unknown) + "\"");
+          "damaged: a [sortiereport] with objective type 9 gives \"" + outcomeOf(unknown) + "\"");
 }
 
 int main()

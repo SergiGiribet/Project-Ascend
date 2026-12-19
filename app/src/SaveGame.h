@@ -89,7 +89,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 //       left before 0 or after the clock. Every sortie in a version 3 save has its estimate, not
 //       negative, or loading throws std::runtime_error; one from an older save is refused
 //       with one, and gets sortieMinutes.
-//       A [scoutreport] block after a [sortie] is what the scout had said as that sortie left; one
+//       A [sortiereport] block after a [sortie] is what the scout had said as that sortie left; one
 //       before any [sortie] throws std::runtime_error, and so do two for one sortie and one in a
 //       save older than version 3. A sortie from such a save gets the [report] of its floor, if
 //       there is one. The scale loaded is the save's; ASCEND_TIME_SCALE is
