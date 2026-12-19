@@ -883,6 +883,49 @@ identical against `94f0c8c`, with g++ and with clang++):
 - Left for 6c-3b, as planned: `played` and `result`, refusing a version 1 or 2 save with a sortie
   mid-floor, and the calendar itself.
 
+**6c-3b built** *(2026-12-19)*. The calendar. What happens on a floor is unchanged (equivalence
+identical against `83017b5`, with g++ and with clang++: it plays sorties with `resolveSortie`, which
+ignores the calendar); when a party is back, and in what order, changes on purpose:
+
+- **Steps.** A sortie keeps `played`, the calls of `advanceSortie` made so far, entering included, and
+  `result`, what the last one came to; `advanceSortie` throws `std::logic_error` on a sortie that is
+  over. Entering is call 0 and costs nothing, once the march up is over: call `k` is owed at `leftAt +
+  MARCH_MINUTES + STEP_MINUTES * k`, both 30 game minutes, whatever the floor or the mission.
+- **`catchUp` in two phases.** First every sortie plays every call it owes, on the sortie kept in
+  `state.sorties` -- so a save between two steps keeps the floor where it stands. Then every sortie
+  that is over and whose `returnAt` has come is brought home (`returnSortie`), in the order of
+  `(returnAt, number)`. Nothing at home can reach a party that is out, so playing one sortie's steps
+  before another comes home changes nothing up there.
+- **`returnAt(sortie)`**, worked out and never stored. Alive: the end of the last step plus the march
+  down, `30 + 30 * wounded / size` minutes, where the wounded are the climbers below their maximum
+  health and the size is the party as it went up, fallen included. Wiped (rule A, provisional until
+  live command, and only here): the news at `max(estimate + 30, end of the last step + 60)`.
+- **The estimate** is `estimateMinutes(knownObjective(floor, state))`: `2 * 30 + 30 * typical steps`,
+  with Hold and Rescue their rounds, Slay 3, Retrieve 4, and 4 when nothing is known.
+  `knownObjective` gives the floor's own objective if it has been climbed, the scout's claim if one
+  came back having seen it, and nothing otherwise; it reads neither the party nor the difficulty nor
+  the rng, and `launchSortie` asks it before the floor's objective can be rolled. The launch screen
+  prints the scout's objective through it; its words are 6c-3c's.
+- **`app/tests/step_counts.cpp`** measures it. On its grid (1,440 floors): Hold and Rescue never take
+  more than their rounds; Slay averages 3.2 steps (median 3, 90th percentile 5); Retrieve averages
+  1.8 (median 1, 90th percentile 4, at most 9), so 4 is generous for it. With rule A, every wipe is
+  late; P(dead | late) is 0.10 with the floor known and 0.14 with it unknown, because the living are
+  late too -- 49 % and 34 % of them.
+- **Save version 4**: `played` and `result` (`ongoing`, `cleared`, `lost`) in each `[sortie]`. A
+  version 4 save refuses a sortie without either, with an unknown result, or with a count its floor
+  cannot reach: `played` is 0 exactly when there is no floor state, a result other than ongoing comes
+  after at least one step, a Hold's or a Rescue's round is `played` (one less if the floor took the
+  last of them mid-round), a Retrieve's passes are `played - 1`, and the floor state is the floor's
+  own mission. An estimate of 0 refuses from version 3 on: the game never wrote one. An older save
+  refuses with either key, and with a sortie already on its floor -- the game never wrote one, since
+  `catchUp` played a copy in one go -- and the rest load not entered and going. Their estimate stays
+  the one they were told.
+- `app/tests/calendar.cpp` checks it: the boundaries of each step, `returnAt` by hand, the order of
+  two returns, the same two sorties minute by minute, with a save and a load every seven minutes or
+  in one jump of a year, `knownObjective` and the estimate, and save version 4.
+- Left for 6c-3c: all the text -- the line before "Send them in?", `waitLineOf`, the late line and
+  "While you were away".
+
 ### 2e — Personalities, and the closing measurement
 
 Only once there is somewhere to spend information does it matter *how good* the information is.

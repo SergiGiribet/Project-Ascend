@@ -611,8 +611,10 @@ static void oldSave(const std::vector<Encounter> &encounters, const std::vector<
         {
             error = e.what();
         }
-        check(error == "Save file has sortie 7 on its floor, but no [climber] or [fallen] block for its party",
-              "the old save on its floor was not refused as one without its party: \"" + error + "\"");
+        // Since version 4 (6c-3b) an older save on its floor is refused for that alone, before its party
+        // is looked at.
+        check(error == "Save file is version 1 and has sortie 7 already on its floor, which no game of that version wrote",
+              "the old save on its floor was not refused as one the game never wrote: \"" + error + "\"");
     }
     {
         // Loaded from the old file, and built in memory: the same sortie must play the same.

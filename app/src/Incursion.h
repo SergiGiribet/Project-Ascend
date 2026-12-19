@@ -48,12 +48,46 @@ void runScoutMission(int scoutId, Postings &postings, Roster &roster, GameState 
 //       from every party and from the camp (Postings::purgeDead): a scout is picked from the whole
 //       roster, so they may belong to any party, to the camp, or to neither.
 
+// The calendar of a sortie (6c-3b), in GAME minutes. The way up and the way down are a fixed march
+// each, whatever the floor: the number of steps already carries the floor and the mission, and a
+// march that grew with the floor made a safe floor pay as well by the hour as a dangerous one. Every
+// step costs the same, whatever the mission: a cost of its own would tell what an unknown floor is.
+// Entering is call 0 of advanceSortie and costs nothing.
+constexpr int MARCH_MINUTES = 30;
+constexpr int STEP_MINUTES = 30;
+
 int sortieMinutes(int floor);
 // Pre: floor >= 1.
-// Post: The 6a placeholder for how long a sortie to `floor` takes, in game minutes: the march up and
-//       back, 15 minutes a floor each way, plus a flat hour on the floor. It is still both the estimate
-//       launchSortie stores and how long a sortie really takes; 6c-3b replaces it. loadGame gives it
-//       as the estimate to a sortie from a save older than the estimate.
+// Post: The 6a formula, in game minutes: 15 minutes a floor each way, plus a flat hour on the floor.
+//       Nothing is timed by it any more. It is only the estimate loadGame gives a sortie from a save
+//       older than the estimate (version 1 or 2): what that player was told, by the formula they
+//       were told it under.
+
+std::optional<Objective> knownObjective(int floor, const GameState &state);
+// Pre: None.
+// Post: What the player knows the floor's mission to be: its own objective if the floor has been
+//       climbed (floor <= state.highestFloor); otherwise what a scout claimed, if one came back having
+//       seen it (state.floorReports, sawObjective), right or wrong; otherwise nothing. Reads nothing
+//       else -- not the party, not the floor's real difficulty, no rng -- so what it gives away is
+//       only what the player has already been told. launchSortie asks it for what to show and what
+//       to expect.
+
+int estimateMinutes(const std::optional<Objective> &known);
+// Pre: None.
+// Post: How long a sortie is expected to take, in game minutes, from what is known of the floor: the
+//       march up and down plus STEP_MINUTES for each step it typically takes -- a Hold or a Rescue its
+//       rounds, a Slay 3, a Retrieve 4, and 4 when nothing is known. Calibrated by tests/step_counts.
+
+long long returnAt(const Sortie &sortie);
+// Pre: sortie.result is not Ongoing: the floor is over (throws std::logic_error otherwise).
+// Post: When the party is back, or the news of them is, in game seconds -- worked out, never stored.
+//       The last step ends at leftAt + MARCH_MINUTES + STEP_MINUTES * (played - 1). If anyone is left
+//       alive they come down from there: MARCH_MINUTES, plus MARCH_MINUTES times the wounded among
+//       them (health below its maximum) over the party's size as it went up, climbers and fallen
+//       together. If nobody is, the news comes at the later of the estimate plus 30 minutes and the
+//       end of the last step plus an hour (rule A, Girquell, 2026-12-19). Rule A is provisional: it
+//       only makes sense while the player cannot watch the tower, and it goes with live command. It
+//       lives here and nowhere else so that taking it out is this function.
 
 void advanceClock(GameState &state, long long realNow);
 // Pre: None.
@@ -95,20 +129,12 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
 //       what the player was shown is what they will face. The seed is drawn from `rng` here and
 //       never again: from this line on, the sortie owes nothing to anything that happens at home.
 //       The sortie does not carry the party yet: advanceSortie copies it as they enter.
-//       It stores what the player is to expect, sortie.estimate (sortieMinutes for now), and a copy of
+//       It stores what the player is to expect, sortie.estimate (estimateMinutes of what
+//       knownObjective says before the floor is rolled), and a copy of
 //       what a scout had said about the floor, sortie.report, if anything (state.floorReports): the
 //       party goes up with what was known as they left, whatever is learned at home after.
 //       The moment they leave is the game clock's, advanced (advanceClock) to realNow() as the player
 //       says yes, and not before: the dialogue can take as long as the player likes.
-
-// What one step of a floor came to. Ongoing goes first on purpose: it is what a forgotten
-// initialisation gets, and one step too many costs a round, while a floor wrongly taken is a
-// reward nobody earned.
-enum class StepResult {
-    Ongoing,            // the floor is not over: call again
-    Cleared,            // the floor is taken, even if it took them afterwards (see clearFloor)
-    Lost,               // the floor held them: wiped, driven off, or out of rounds
-};
 
 StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster, const GameState &state,
                          const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries);
@@ -116,8 +142,10 @@ StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster,
 //      carry it), and the floor's objective must already be in
 //      state.floorObjectives (throws std::out_of_range otherwise). The sortie carries its party
 //      exactly when it is on its floor (sortie.fs), as launchSortie makes it and loadGame lets it
-//      through. Calling again after Cleared or Lost is a bug.
-// Post: Does ONE thing per call. If the party has not entered yet (sortie.fs is empty) it enters --
+//      through. sortie.result must be Ongoing: a sortie that is over throws std::logic_error, and
+//      nothing changes.
+// Post: Does ONE thing per call, counts it in sortie.played and keeps what it came to in
+//       sortie.result, which it also returns. If the party has not entered yet (sortie.fs is empty) it enters --
 //       the copy of the party, the encounter, the trait roll -- and returns Ongoing.
 //       Otherwise it plays one step and returns what that step came to.
 //       It changes nothing but `sortie`: `team`, `roster` and `state` are const, and the compiler is
@@ -157,8 +185,9 @@ void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster
 bool resolveSortie(const Sortie &sortie, Team &team, Roster &roster, GameState &state,
                    const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries);
 // Pre: `team` must be the party named by sortie.partyIndex, and the floor's objective must already
-//      be in state.floorObjectives -- launchSortie is what puts it there.
-// Post: Plays the floor out with advanceSortie, on a copy of `sortie`, and brings the party back with
+//      be in state.floorObjectives -- launchSortie is what puts it there. The sortie is not over.
+// Post: Plays the floor out at once, with no regard for the calendar -- the game itself goes step by
+//       step through catchUp; this is for tests/equivalence.cpp and the tests -- with advanceSortie, on a copy of `sortie`, and brings the party back with
 //       returnSortie, so the whole chronicle is printed at the end, in one piece, and what it cost
 //       reaches home there, once: essence and experience awarded, the dead struck from the roster and
 //       entered in the Necropolis, the survivors' wounds kept, and state.highestFloor raised if the
@@ -172,17 +201,20 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
              const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries,
              std::mt19937 &rng, const RealClock &realNow);
 // Pre: Every sortie in state.sorties must name a party that still exists.
-// Post: Brings the world up to the present. Any sortie whose time is up is taken out of
-//       state.sorties and played out -- printing everything that happened up there, in one go,
-//       because nobody was watching. Each one that comes back gets one tick of the camp and one rest
+// Post: Brings the world up to the present, in two passes. First, every sortie plays every call it
+//       owes by the game clock -- entering at leftAt + MARCH_MINUTES, then a step every STEP_MINUTES --
+//       until it is over or the next one is not owed yet; that prints nothing. Then every sortie that
+//       is over and whose returnAt has come is taken out of state.sorties and brought home
+//       (returnSortie) -- printing everything that happened up there, in one go, because nobody was
+//       watching. Each one that comes back gets one tick of the camp and one rest
 //       of its own, right after it: once per sortie back, never per step and never per call. If the
 //       tick has anything to tell, it is told right after that return, under its own heading: a
 //       blank line, "=== Meanwhile, at the training camp ===", and the camp's lines two spaces in.
 //       A tick with nothing to tell prints nothing, heading included.
 //       First the game clock is advanced to realNow() (advanceClock); what is due is then read from
 //       the game clock alone.
-//       When several are due at once they are played out in the order they came back, not the
-//       order they left; back at the same moment, the lower number goes first. Each one leaves
+//       When several are back at once they come home in the order of returnAt, not the order they
+//       left; back at the same moment, the lower number goes first. Each one leaves
 //       state.sorties only as its turn comes, so the rest that resting heals never includes a unit
 //       still up there -- whether its sortie is due later or was due in this same call and is
 //       waiting for its turn.

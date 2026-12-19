@@ -145,6 +145,7 @@ static void buildWorld(const Case &c, const std::vector<Injury> &injuries,
     sortie.partyIndex = 0;
     sortie.floor = floor;
     sortie.leftAt = 0;
+    sortie.estimate = estimateMinutes(std::nullopt); // as launchSortie does for a floor nobody has seen
     sortie.seed = static_cast<unsigned int>(c.seed * 104729 + difficulty * 31 + static_cast<int>(c.type));
     state.sorties.push_back(sortie);
 }
@@ -341,6 +342,7 @@ static int mixedUpChronicles(const std::vector<Encounter> &encounters, const std
                 sortie.partyIndex = i;
                 sortie.floor = 2 + i; // different floors, so the two headings always differ
                 sortie.seed = static_cast<unsigned int>(100 + i);
+                sortie.estimate = estimateMinutes(std::nullopt);
                 state.floorObjectives[sortie.floor] = Objective{ObjectiveType::Hold, 60, 5};
                 state.sorties.push_back(sortie);
             }

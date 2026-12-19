@@ -206,7 +206,7 @@ static const int PUSH_CURIOUS = 15;
 static const int PUSH_COWARDLY = 30;
 static const int PUSH_FATIGUE = 10;
 static const int EXPOSURE_CAUGHT = 100;
-static const int MARCH_PER_FLOOR = 15;
+static const int OLD_MARCH_PER_FLOOR = 15;    // sortieMinutes only: the 6a march, per floor each way
 
 // A party as the floor sees it: a copy of each member, in the party's order. Up there it is the
 // sortie's own (Sortie::climbers), so nothing a step does reaches the roster at home.
@@ -520,25 +520,85 @@ void runScoutMission(int scoutId, Postings &postings, Roster &roster, GameState 
     std::cout << describeReport(report) << std::endl;
 }
 
-// 6a placeholder: the march up and back, plus a flat hour on the floor. In 6c the flat hour is
-// replaced by what the resolution actually costs, and this function goes away.
+// The 6a formula, kept only for what a save from before the estimate was told.
 int sortieMinutes(int floor)
 {
-    return 2 * MARCH_PER_FLOOR * floor + 60;
+    return 2 * OLD_MARCH_PER_FLOOR * floor + 60;
 }
 
-// How long this sortie lasts, in GAME minutes. Everything that needs the length of a sortie asks
-// here, never sortieMinutes directly: it takes the whole Sortie and not just the floor because in
-// 6c the length comes out of the resolution, and this is the only body that will have to change.
-static int sortieLength(const Sortie &sortie)
+std::optional<Objective> knownObjective(int floor, const GameState &state)
 {
-    return sortieMinutes(sortie.floor);
+    if (floor <= state.highestFloor)
+    {
+        auto own = state.floorObjectives.find(floor);
+        if (own != state.floorObjectives.end())
+            return own->second;
+    }
+    auto scouted = state.floorReports.find(floor);
+    if (scouted != state.floorReports.end() && scouted->second.sawObjective)
+        return scouted->second.claimed;
+    return std::nullopt;
 }
 
-// The moment the party is back, in GAME seconds -- the same clock as leftAt and GameState::clock.
-static long long dueAt(const Sortie &sortie)
+// How many steps a floor typically takes, by what is known of it: a Hold or a Rescue its rounds,
+// a Slay and a Retrieve what tests/step_counts measures them to take, and an unknown floor as long
+// as the longest of those.
+static const int TYPICAL_SLAY_STEPS = 3;
+static const int TYPICAL_RETRIEVE_STEPS = 4;
+static const int TYPICAL_UNKNOWN_STEPS = 4;
+
+int estimateMinutes(const std::optional<Objective> &known)
 {
-    return sortie.leftAt + 60LL * sortieLength(sortie);
+    int steps = TYPICAL_UNKNOWN_STEPS;
+    if (known)
+    {
+        switch (known->type)
+        {
+        case ObjectiveType::Hold:
+        case ObjectiveType::Rescue:
+            steps = known->rounds;
+            break;
+        case ObjectiveType::Slay:
+            steps = TYPICAL_SLAY_STEPS;
+            break;
+        case ObjectiveType::Retrieve:
+            steps = TYPICAL_RETRIEVE_STEPS;
+            break;
+        }
+    }
+    return 2 * MARCH_MINUTES + STEP_MINUTES * steps;
+}
+
+// When the next call of advanceSortie is owed, in GAME seconds: entering (call 0) when the march up is
+// over, and each step STEP_MINUTES after the one before it.
+static long long nextCallAt(const Sortie &sortie)
+{
+    return sortie.leftAt + 60LL * (MARCH_MINUTES + STEP_MINUTES * static_cast<long long>(sortie.played));
+}
+
+// Rule A of the wipe (Girquell, 2026-12-19), provisional until live command: the way down is slower
+// with the wounded, and the news of a party that is gone takes at least half an hour past the estimate
+// -- so that late does not mean alive, nor early dead.
+static const int WIPE_NEWS_AFTER_ESTIMATE = 30;
+static const int WIPE_NEWS_AFTER_END = 60;
+
+long long returnAt(const Sortie &sortie)
+{
+    if (sortie.result == StepResult::Ongoing)
+        throw std::logic_error("returnAt: sortie " + std::to_string(sortie.number) + " is not over");
+    const long long lastStepEnds =
+        sortie.leftAt + 60LL * (MARCH_MINUTES + STEP_MINUTES * static_cast<long long>(sortie.played - 1));
+    if (!sortie.climbers.empty())
+    {
+        long long wounded = 0;
+        for (const Unit &u : sortie.climbers)
+            if (u.getStats().getHealth() < u.getStats().getMaxHealth())
+                ++wounded;
+        const long long size = static_cast<long long>(sortie.climbers.size() + sortie.fallen.size());
+        return lastStepEnds + 60LL * MARCH_MINUTES + 60LL * MARCH_MINUTES * wounded / size;
+    }
+    return std::max(sortie.leftAt + 60LL * (sortie.estimate + WIPE_NEWS_AFTER_ESTIMATE),
+                    lastStepEnds + 60LL * WIPE_NEWS_AFTER_END);
 }
 
 // A cleared floor still lets the tower take its cut. This used to live inside the "advances with
@@ -928,6 +988,9 @@ static StepResult stepSortie(Sortie &sortie, const GameState &state,
 StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster, const GameState &state,
                          const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries)
 {
+    if (sortie.result != StepResult::Ongoing)
+        throw std::logic_error("advanceSortie: sortie " + std::to_string(sortie.number) + " is already over");
+
     // The copy is taken once, as they go in, and from then on the floor only ever sees the copy.
     std::ostringstream out;
     StepResult result = StepResult::Ongoing;
@@ -939,6 +1002,8 @@ StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster,
     else
         result = stepSortie(sortie, state, injuries, out);
     sortie.chronicle += out.str();
+    ++sortie.played;
+    sortie.result = result;
     return result;
 }
 
@@ -1092,6 +1157,9 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
             startFloor = 1;
     }
 
+    // What the player knows of the floor, read before the floor's own objective can be rolled: the
+    // estimate comes from this and nothing else.
+    const std::optional<Objective> known = knownObjective(startFloor, state);
     Objective objective = objectiveFor(startFloor, state, rng);
 
     auto scouted = state.floorReports.find(startFloor);
@@ -1102,8 +1170,8 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
     else if (scouted != state.floorReports.end() && scouted->second.sawDanger)
     {
         std::cout << scouted->second.scout << " went up and came back. By their account:" << std::endl;
-        if (scouted->second.sawObjective)
-            std::cout << "  " << describeObjective(scouted->second.claimed) << std::endl;
+        if (known)
+            std::cout << "  " << describeObjective(*known) << std::endl;
         printForecast(teamPower(partyOf(team, roster)) + scouted->second.bias, objective.difficulty);
     }
     else
@@ -1128,7 +1196,7 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
     sortie.partyIndex   = partyIndex;
     sortie.floor        = startFloor;
     sortie.leftAt       = state.clock;
-    sortie.estimate     = sortieMinutes(startFloor);
+    sortie.estimate     = estimateMinutes(known);
     if (scouted != state.floorReports.end())
         sortie.report   = scouted->second;
     sortie.seed         = static_cast<unsigned int>(rng());
@@ -1195,22 +1263,32 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 {
     advanceClock(state, realNow());
 
-    std::vector<Sortie> finished;
-    for (const Sortie &s : state.sorties)
+    // 1. Every call each sortie owes by now. Nothing at home can reach a party that is out, so playing
+    //    one sortie's steps before another comes home changes nothing up there.
+    for (Sortie &s : state.sorties)
     {
-        if (state.clock >= dueAt(s))
-            finished.push_back(s);
+        const Team &team = postings.barracks().at(s.partyIndex);
+        while (s.result == StepResult::Ongoing && state.clock >= nextCallAt(s))
+            advanceSortie(s, team, roster, state, encounters, injuries);
     }
 
-    std::stable_sort(finished.begin(), finished.end(),
+    // 2. Every sortie that is over and back by now, in the order they are back.
+    std::vector<Sortie> back;
+    for (const Sortie &s : state.sorties)
+    {
+        if (s.result != StepResult::Ongoing && state.clock >= returnAt(s))
+            back.push_back(s);
+    }
+
+    std::stable_sort(back.begin(), back.end(),
                     [](const Sortie &a, const Sortie &b)
                     {
-                        if (dueAt(a) != dueAt(b))
-                            return dueAt(a) < dueAt(b);
+                        if (returnAt(a) != returnAt(b))
+                            return returnAt(a) < returnAt(b);
                         return a.number < b.number; // back at the same moment: whoever left first
                     });
 
-    for (const Sortie &s : finished)
+    for (const Sortie &s : back)
     {
         Team &team = postings.party(s.partyIndex);
         std::vector<int> climbed = team.getMembersIds();
@@ -1218,7 +1296,7 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
                                         [&s](const Sortie &sortie)
                                         { return sortie.partyIndex == s.partyIndex;}),
                             state.sorties.end());
-        resolveSortie(s, team, roster, state, encounters, injuries);
+        returnSortie(s, s.result == StepResult::Cleared, team, roster, state);
         // The camp's news comes under its own heading, after this return; a quiet tick gets none.
         const std::vector<std::string> camp = postings.tickCamp(roster, injuries, rng);
         if (!camp.empty())
@@ -1237,7 +1315,7 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 }
 
 // How much of a sortie is still ahead of them by what the player was told to expect, in GAME minutes,
-// by the game clock `now`. The estimate and not sortieLength: the waiting list must not know when they
+// by the game clock `now`. The estimate and not returnAt: the waiting list must not know when they
 // will really be back.
 static int minutesLeft(const Sortie &sortie, long long now)
 {

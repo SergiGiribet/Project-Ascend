@@ -17,8 +17,8 @@
 //
 // The rule: the game keeps its own clock, GameState::clock, in game seconds, and every time in the
 // tower is read from it. It moves only when real time moves forward (advanceClock), by the real seconds
-// times the scale. The scale is the save's; ASCEND_TIME_SCALE, when it is set, overrides it; a new
-// game starts at 10; a save from before the clock (version 1 or 2) loads at 1. A scale outside 1..1000
+// times the scale. The scale is the save's; ASCEND_TIME_SCALE, when it is set, runs it for that run; a
+// new game starts at 1; a save from before the clock (version 1 or 2) loads at 1. A scale outside 1..1000
 // refuses to load or to start.
 //
 // Scenarios:
@@ -34,8 +34,8 @@
 //                   number from 1 to 1000 refuses, as does reading it back from the environment.
 //   5. migrate   -- a version 1 and a version 2 save with a sortie out load at scale 1, with the clock
 //                   at the last computer time they had seen (a departure after lastSeen included), and
-//                   each sortie is back at the same real second as before. Saved again, they are
-//                   version 3 with that clock and scale 1. One with a clock or a scale line refuses.
+//                   each sortie is back by the 6c-3b calendar from its departure. Saved again, they
+//                   are version 4 with that clock and scale 1. One with a clock or a scale line refuses.
 //   6. range     -- a version 3 save loads with scale 1 and 1000 and refuses with 0, 1001 and -3; it
 //                   refuses without its clock or scale, with a clock before 0, and with a sortie that
 //                   left after the clock. It refuses without lastSeen, or with lastSeen 0 or below --
@@ -44,11 +44,11 @@
 //                   would have left at second 0. A version 1 or 2 save without lastSeen, or with 0,
 //                   still loads: the game wrote them before 6a, and the migration gives the clock the
 //                   latest departure instead.
-//   7. estimate  -- a sortie stores what the player was told to expect as it leaves (sortieMinutes, for
-//                   now), and the waiting list counts down from that, not from when they will really
-//                   be back, also once game time has gone by. A sortie to floor 2 expects 120. A
-//                   version 3 save keeps it and refuses a sortie without one or with a
-//                   negative one; a sortie from a version 1 or 2 save gets sortieMinutes, and one of
+//   7. estimate  -- a sortie stores what the player was told to expect as it leaves (estimateMinutes,
+//                   since 6c-3b: 180 for a floor nobody has seen, floor 2 as floor 1), and the waiting
+//                   list counts down from that, not from when they will really be back, also once game
+//                   time has gone by. A save keeps it and refuses a sortie without one, or with one
+//                   that is not above 0; a sortie from a version 1 or 2 save gets sortieMinutes, and one of
 //                   those with an estimate line refuses.
 //   8. this run  -- ASCEND_TIME_SCALE is never saved over a game that exists (Girquell, 2026-12-19). The
 //                   real game, a version 1 save at scale 1, opened with the variable at 50, runs at 50
@@ -89,8 +89,9 @@ static void check(bool ok, const std::string &what)
 
 static const std::string DIR = "game_clock_work/";
 
-// A floor 1 sortie lasts 2 * 15 + 60 game minutes (sortieMinutes in Incursion.cpp).
-static const long long FLOOR_ONE = 90 * 60;
+// How long Anselm's floor 1 sortie lasts since 6c-3b, in game seconds: a Hold of 3 rounds that does not
+// touch him -- the march up, three rounds and the march down (returnAt in Incursion.cpp).
+static const long long FLOOR_ONE = 60LL * (MARCH_MINUTES + 3 * STEP_MINUTES + MARCH_MINUTES);
 
 // Runs fn with std::cin reading `input` and std::cout going nowhere; returns what fn threw, if anything.
 template <typename F>
@@ -236,9 +237,9 @@ static void rescale()
     w.state.scale = 10;
     check(w.state.clock == 1800 && w.state.sorties.at(0).leftAt == 0,
           "rescale: changing the scale moved the clock or the sortie");
-    // An hour of game time is left: 360 real seconds at scale 10.
-    check(w.outAfter(2800 + 359), "rescale: back before the hour left of it has gone by at the new scale");
-    check(!w.outAfter(2800 + 360), "rescale: not back once the hour left of it has gone by at the new scale");
+    // Two hours of game time are left: 720 real seconds at scale 10.
+    check(w.outAfter(2800 + 719), "rescale: back before the two hours left of it have gone by at the new scale");
+    check(!w.outAfter(2800 + 720), "rescale: not back once the two hours left of it have gone by at the new scale");
 }
 
 static void choose()
@@ -406,11 +407,11 @@ static void migrateOne(int version, long long departed)
     // Saved again: version 3, the clock it was given, scale 1.
     saveGame(DIR + "migrated.txt", l.state, l.roster, l.barracks, l.camp);
     const std::string again = readAll(DIR + "migrated.txt");
-    check(again.rfind("version 3\n", 0) == 0, name + ": saved again, it is not version 3");
+    check(again.rfind("version 4\n", 0) == 0, name + ": saved again, it is not version 4");
     check(again.find("\nclock " + std::to_string(seen) + "\nscale 1\n") != std::string::npos,
           name + ": saved again, it does not say clock " + std::to_string(seen) + " and scale 1");
 
-    // Back at the same real second as before: departed + the sortie's length.
+    // Back by the calendar from the same departure: departed + the sortie's length.
     World w;
     w.state = l.state;
     std::vector<Postings::Moved> moved;
@@ -439,7 +440,7 @@ static void migrate()
     }
 }
 
-// A version 3 save as the game writes it: clock 9000, scale 10, the sortie out since 8000.
+// A save as the game writes it (version 4 since 6c-3b): clock 9000, scale 10, the sortie out since 8000.
 static std::string newSave()
 {
     Loaded l;
@@ -517,10 +518,10 @@ static void estimate()
     if (!w.send(1000))
         return;
     Sortie &sortie = w.state.sorties.at(0);
-    check(sortie.estimate == 90, "estimate: a floor 1 sortie leaves expecting " + std::to_string(sortie.estimate)
-                                     + " minutes, not 90");
+    check(sortie.estimate == 180, "estimate: a floor 1 sortie nobody has seen leaves expecting "
+                                      + std::to_string(sortie.estimate) + " minutes, not 180");
 
-    // Told to expect ten hours: the list says so, though they are due at 90 minutes.
+    // Told to expect ten hours: the list says so, though they are back at 150 minutes.
     sortie.estimate = 600;
     std::ostringstream out;
     std::streambuf *old = std::cout.rdbuf(out.rdbuf());
@@ -541,15 +542,16 @@ static void estimate()
     check(w.outAfter(1000 + FLOOR_ONE - 1) && !w.outAfter(1000 + FLOOR_ONE),
           "estimate: the estimate moved when they are back");
 
-    // Further up, further to go (QA, #23: every launch above was to floor 1).
+    // Further up is no further to go since 6c-3b: the march is the same, and floor 2, unseen, is
+    // expected like floor 1 (QA, #23: every launch above was to floor 1).
     World up;
     up.state.lastSeen = 1000;
     up.state.highestFloor = 1;
     up.state.floorObjectives[2] = Objective{ObjectiveType::Hold, 5, 3};
     if (up.send(1000, 2))
-        check(up.state.sorties.at(0).floor == 2 && up.state.sorties.at(0).estimate == 120,
+        check(up.state.sorties.at(0).floor == 2 && up.state.sorties.at(0).estimate == 180,
               "estimate: a floor 2 sortie leaves expecting " + std::to_string(up.state.sorties.at(0).estimate)
-                  + " minutes, not 120");
+                  + " minutes, not 180");
 
     // Saved and loaded, it is the same.
     Loaded l;
@@ -563,8 +565,11 @@ static void estimate()
               == "runtime_error: Save file has sortie 1 without its estimate",
           "estimate: a version 3 save without it loads");
     check(outcomeOf(replaceFirst(save, "\nestimate 90\n", "\nestimate -5\n"))
-              == "runtime_error: Save file has sortie 1 with a negative estimate: -5",
-          "estimate: a version 3 save with a negative one loads");
+              == "runtime_error: Save file has sortie 1 with an estimate that is not above 0: -5",
+          "estimate: a save with a negative one loads");
+    check(outcomeOf(replaceFirst(save, "\nestimate 90\n", "\nestimate 0\n"))
+              == "runtime_error: Save file has sortie 1 with an estimate that is not above 0: 0",
+          "estimate: a save with an estimate of 0 loads (6c-3b)");
 
     // From before the estimate: the formula it left under -- floor 2's, here.
     for (int version : {1, 2})

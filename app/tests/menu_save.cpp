@@ -554,6 +554,7 @@ static void writeDue()
     sortie.partyIndex = 0;
     sortie.floor = 1;
     sortie.leftAt = 0;
+    sortie.estimate = estimateMinutes(std::nullopt);
     sortie.seed = 12345;
     state.sorties.push_back(sortie);
     state.lastSeen = 1;
@@ -645,7 +646,8 @@ static void kept()
 static long long towerDueAt = 0;
 
 // The start save, and on top of it, as writeDue: Edric under Dagny, and Party 1 up floor 1 -- but due
-// two seconds from now, not long ago. A floor 1 sortie lasts 2 * 15 + 60 game minutes (sortieLength in
+// two seconds from now, not long ago. Since 6c-3b a sortie lasts what its steps and the march take: a
+// Hold of 5 rounds that nobody is hurt in is the march up, 5 rounds and the march down (returnAt in
 // Incursion.cpp). At scale 1 a game second is a real one: the clock is put two seconds short of it, and
 // was last seen now.
 static void writeTowerDue()
@@ -663,11 +665,12 @@ static void writeTowerDue()
     sortie.floor = 1;
     towerDueAt = nowSeconds() + 2;
     sortie.leftAt = 0;
+    sortie.estimate = estimateMinutes(std::nullopt);
     sortie.seed = 12345;
     state.sorties.push_back(sortie);
     state.scale = 1;
     state.lastSeen = towerDueAt - 2;
-    state.clock = 60LL * (2 * 15 * 1 + 60) - 2;
+    state.clock = 60LL * (MARCH_MINUTES + 5 * STEP_MINUTES + MARCH_MINUTES) - 2;
     saveGame("save.txt", state, roster, barracks, camp);
 }
 

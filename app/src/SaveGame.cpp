@@ -17,10 +17,32 @@
 // one that is whole. Version 3 (6c-3a) adds the game clock: "clock" and "scale" at the top, and a
 // sortie's "departed" is the game clock's from then on, no longer the computer's; each sortie's
 // "estimate", in game minutes; and a [sortiereport] block after a sortie that left with a scout's word.
-static const int SAVE_VERSION = 3;
+// Version 4 (6c-3b) adds each sortie's calendar: "played", the calls of advanceSortie made so far, and
+// "result", what the last one came to. From version 4 the game saves sorties already on their floor.
+static const int SAVE_VERSION = 4;
 static const std::string END_MARKER = "[end]";
 
-// The version line, whole: "version 1", "version 2" or "version 3" and nothing else. Throws std::runtime_error for
+// A sortie's result as the save writes it, in words, and back.
+static std::string resultName(StepResult result)
+{
+    switch (result)
+    {
+    case StepResult::Ongoing: return "ongoing";
+    case StepResult::Cleared: return "cleared";
+    case StepResult::Lost:    return "lost";
+    }
+    throw std::logic_error("resultName: a StepResult without a name");
+}
+
+static StepResult readResult(const std::string &value)
+{
+    if (value == "ongoing") return StepResult::Ongoing;
+    if (value == "cleared") return StepResult::Cleared;
+    if (value == "lost")    return StepResult::Lost;
+    throw std::runtime_error("Save file has an unknown result: " + value);
+}
+
+// The version line, whole: "version 1" to "version 4" and nothing else. Throws std::runtime_error for
 // any other line, naming it.
 static int readVersion(const std::string &line)
 {
@@ -203,6 +225,8 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
         out << "floor " << s.floor << "\n";
         out << "departed " << s.leftAt << "\n";
         out << "estimate " << s.estimate << "\n";
+        out << "played " << s.played << "\n";
+        out << "result " << resultName(s.result) << "\n";
         out << "seed " << s.seed << "\n";
         if (carriesParty(s))
             out << "essence " << s.essence << "\n";
@@ -628,9 +652,9 @@ static void checkClock(int version, bool hasClock, bool hasScale, bool hasLastSe
                                      + ", outside the clock: " + std::to_string(state.clock));
 }
 
-// What each sortie was expected to take (6c-3a). A version 3 save has it for every sortie, and it is not
-// negative: no time can be left before they set out. Before version 3 there was
-// none, and is refused with one; such a sortie was told, and is still due, by the formula it left
+// What each sortie was expected to take (6c-3a). A version 3 save has it for every sortie, and it is
+// above 0: the march up and down alone is an hour, and the game never wrote less (6c-3b). Before
+// version 3 there was none, and is refused with one; such a sortie was told by the formula it left
 // under, sortieMinutes -- which is what it gets.
 static void checkEstimates(int version, const std::vector<bool> &hasEstimate, std::vector<Sortie> &sorties)
 {
@@ -647,9 +671,116 @@ static void checkEstimates(int version, const std::vector<bool> &hasEstimate, st
         }
         else if (!hasEstimate[i])
             throw std::runtime_error("Save file has " + which + " without its estimate");
-        else if (s.estimate < 0)
-            throw std::runtime_error("Save file has " + which + " with a negative estimate: "
+        else if (s.estimate <= 0)
+            throw std::runtime_error("Save file has " + which + " with an estimate that is not above 0: "
                                      + std::to_string(s.estimate));
+    }
+}
+
+// Where a sortie stands in its calendar has to be one the game can reach (6c-3b): a Hold's round is
+// its played calls, a Retrieve's passes one fewer, and so on. A save that says otherwise would play on
+// from a floor no sortie was ever on, or come back at a time no step ended at.
+static void checkMission(const Sortie &s, const GameState &state)
+{
+    const std::string which = "Save file has sortie " + std::to_string(s.number) + " with played "
+                              + std::to_string(s.played);
+    if (s.played < 0)
+        throw std::runtime_error(which + ", below 0");
+    if ((s.played > 0) != s.fs.has_value())
+        throw std::runtime_error(which + (s.fs ? " and a floor state" : " and no floor state"));
+    if (s.result != StepResult::Ongoing && s.played < 2)
+        throw std::runtime_error(which + ", over before a step was played");
+    if (!s.fs)
+        return;
+
+    auto objective = state.floorObjectives.find(s.floor);
+    if (objective == state.floorObjectives.end())
+        throw std::runtime_error(which + " on floor " + std::to_string(s.floor) + ", which has no objective");
+    const Objective &o = objective->second;
+    const bool going = s.result == StepResult::Ongoing;
+    const bool lost = s.result == StepResult::Lost;
+    const int steps = s.played - 1;
+
+    // Hold and Rescue count rounds the same way: the round about to be fought is the played calls,
+    // unless the floor took the last of them mid-round, which ends it before the count moves on.
+    auto rounds = [&](int round, const std::string &mission) {
+        const bool counted = round == s.played && s.played <= o.rounds + (going ? 0 : 1);
+        const bool wipedMidRound = lost && round == s.played - 1 && round <= o.rounds;
+        if (!counted && !wipedMidRound)
+            throw std::runtime_error(which + " and round " + std::to_string(round) + ", which its " + mission
+                                     + " of " + std::to_string(o.rounds) + " rounds cannot reach "
+                                     + (going ? "still going" : "over"));
+    };
+    std::visit(overloaded{
+        [&](const HoldState &h)
+        {
+            if (o.type != ObjectiveType::Hold)
+                throw std::runtime_error(which + " and a Hold on a floor that is not one");
+            rounds(h.round, "Hold");
+            if (s.result == StepResult::Cleared && h.round != o.rounds + 1)
+                throw std::runtime_error(which + ", a Hold taken before its last round");
+            if (h.failures < 0 || h.failures > steps)
+                throw std::runtime_error(which + " and " + std::to_string(h.failures) + " rounds lost");
+        },
+        [&](const SlayState &sl)
+        {
+            if (o.type != ObjectiveType::Slay)
+                throw std::runtime_error(which + " and a Slay on a floor that is not one");
+            if (sl.failures < 0 || sl.failures > steps)
+                throw std::runtime_error(which + " and " + std::to_string(sl.failures) + " counters taken");
+            if (going && sl.enemyHp <= 0)
+                throw std::runtime_error(which + ", still going against something already down");
+        },
+        [&](const RetrieveState &rt)
+        {
+            if (o.type != ObjectiveType::Retrieve)
+                throw std::runtime_error(which + " and a Retrieve on a floor that is not one");
+            if (rt.passes != steps)
+                throw std::runtime_error(which + " and " + std::to_string(rt.passes) + " passes");
+            if (rt.exposure < 0 || rt.extra < 0)
+                throw std::runtime_error(which + " and a Retrieve below 0");
+        },
+        [&](const RescueState &rs)
+        {
+            if (o.type != ObjectiveType::Rescue)
+                throw std::runtime_error(which + " and a Rescue on a floor that is not one");
+            rounds(rs.round, "Rescue");
+            if (rs.progress < 0)
+                throw std::runtime_error(which + " and a Rescue's progress below 0");
+        },
+    }, s.fs->mission);
+}
+
+// Each sortie's calendar (6c-3b). A version 4 save has played and result for every sortie, and they fit
+// its floor (checkMission). Before version 4 there were neither, and a save with either is refused;
+// nor did the game ever write a sortie already on its floor -- catchUp played a sortie out in one go,
+// on a copy -- so one is refused too, and the rest are at the door: played 0, going.
+static void checkCalendar(int version, const std::vector<bool> &hasPlayed, const std::vector<bool> &hasResult,
+                          GameState &state)
+{
+    for (size_t i = 0; i < state.sorties.size(); ++i)
+    {
+        Sortie &s = state.sorties[i];
+        const std::string which = "sortie " + std::to_string(s.number);
+        if (version < 4)
+        {
+            const std::string named = "Save file is version " + std::to_string(version) + " and has ";
+            if (hasPlayed[i])
+                throw std::runtime_error(named + "a played count for " + which);
+            if (hasResult[i])
+                throw std::runtime_error(named + "a result for " + which);
+            if (s.fs)
+                throw std::runtime_error(named + which + " already on its floor, which no game of that "
+                                         "version wrote");
+            s.played = 0;
+            s.result = StepResult::Ongoing;
+            continue;
+        }
+        if (!hasPlayed[i])
+            throw std::runtime_error("Save file has " + which + " without its played count");
+        if (!hasResult[i])
+            throw std::runtime_error("Save file has " + which + " without its result");
+        checkMission(s, state);
     }
 }
 
@@ -686,6 +817,10 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
     std::vector<bool> hasEstimate;     // the same for each sortie read, in state.sorties' order
     bool onSortieDeparted = false;     // and a "departed" line
     std::vector<bool> hasDeparted;
+    bool onSortiePlayed = false;       // and a "played" line
+    std::vector<bool> hasPlayed;
+    bool onSortieResult = false;       // and a "result" line
+    std::vector<bool> hasResult;
     std::string section;
 
     // The sortie a [climber] or [fallen] block belongs to: the last one read, which saveGame writes
@@ -724,6 +859,8 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             state.sorties.push_back(onSortie);
             hasEstimate.push_back(onSortieEstimate);
             hasDeparted.push_back(onSortieDeparted);
+            hasPlayed.push_back(onSortiePlayed);
+            hasResult.push_back(onSortieResult);
         }
         else if (section == "climber")
             lastSortie().climbers.push_back(buildUnit(pending));
@@ -843,6 +980,8 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             onSortie = Sortie();
             onSortieEstimate = false;
             onSortieDeparted = false;
+            onSortiePlayed = false;
+            onSortieResult = false;
             continue;
         }
 
@@ -986,6 +1125,16 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
                 onSortie.estimate = std::stoi(value);
                 onSortieEstimate = true;
             }
+            else if (key == "played")
+            {
+                onSortie.played = std::stoi(value);
+                onSortiePlayed = true;
+            }
+            else if (key == "result")
+            {
+                onSortie.result = readResult(value);
+                onSortieResult = true;
+            }
             else if (key == "seed")         onSortie.seed       = static_cast<unsigned int>(std::stoul(value));
             else if (key == "essence")      onSortie.essence    = std::stoi(value);
             else if (key == "chronicle")    onSortie.chronicle += value + "\n";
@@ -1107,6 +1256,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 
     checkClock(version, hasClock, hasScale, hasLastSeen, hasDeparted, state);
     checkEstimates(version, hasEstimate, state.sorties);
+    checkCalendar(version, hasPlayed, hasResult, state);
     // Sorties from before the report was copied as they left: they get the floor's report as it is now,
     // which is what entering would have read before.
     if (version < 3)

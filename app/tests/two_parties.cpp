@@ -161,13 +161,16 @@ static void sevenAndEight(int strength, const std::vector<Encounter> &encounters
     {
         World world(strength);
         GameState &state = world.state;
+        // Since 6c-3b a sortie's length is its steps, not its floor: 7 holds for eight rounds, 8 for one.
+        state.floorObjectives[4].rounds = 8;
+        state.floorObjectives[1].rounds = 1;
         std::mt19937 rng(seed);
-        world.send(0, 4, rng); // 7: floor 4, 180 game minutes
-        world.send(1, 1, rng); // 8: floor 1, 90
+        world.send(0, 4, rng); // 7: the last round at 4:30 at the earliest; wiped, told at 3:30 or later
+        world.send(1, 1, rng); // 8: back by 2:00, wiped or not
         if (state.sorties.size() != 2)
             return; // already reported by send
         for (Sortie &s : state.sorties)
-            s.leftAt -= 120 * 60; // two game hours ago
+            s.leftAt -= 150 * 60; // two and a half game hours ago
         // Both out: the waiting list gives each its own number, not the last one sent.
         const std::string waiting = listen("", [&] { printSorties(state, world.postings.barracks()); });
         if (!has(waiting, "  Sortie 7: A went up to floor 4. Expected back ")
@@ -209,11 +212,12 @@ static void sevenAndEight(int strength, const std::vector<Encounter> &encounters
 }
 
 // Both due in the same call, with 8 ahead of 7 in the list. `eightLeft` is when 8 left; 7 left at
-// second 1000 and both go to the same floor, so whoever left first is back first.
+// second 1000 and both go to the same floor, so whoever left first is back first. Strong enough that
+// the floor never touches them: since 6c-3b, a wound on the way would make the way down longer.
 static std::string bothDue(long long eightLeft, const std::vector<Encounter> &encounters,
                            const std::vector<Injury> &injuries)
 {
-    World world(50);
+    World world(500);
     for (int number : {8, 7})
     {
         Sortie sortie;
