@@ -19,7 +19,7 @@
 //                   minutes, or in one jump of a year, print the same and leave the same roster.
 //   6. known     -- knownObjective: the floor's own objective if it has been climbed, the scout's
 //                   claim if one came back having seen it, and nothing otherwise. The estimate is
-//                   2 * 30 + 30 * the typical steps: Hold and Rescue their rounds, Slay 3, Retrieve 4,
+//                   2 * 30 + 30 * the typical steps: Hold and Rescue their rounds, Slay 3, Retrieve 2,
 //                   nothing known 4. launchSortie stores what was known, not what the floor is.
 //   7. save      -- version 4: played and result are kept, and a sortie continues as if never saved.
 //                   A version 4 save refuses a sortie without played or result, with an unknown result,
@@ -427,7 +427,7 @@ static void known()
     check(estimateMinutes(Objective{ObjectiveType::Hold, 10, 4}) == 180, "known: Hold of 4 is not 60 + 120");
     check(estimateMinutes(Objective{ObjectiveType::Rescue, 10, 2}) == 120, "known: Rescue of 2 is not 60 + 60");
     check(estimateMinutes(Objective{ObjectiveType::Slay, 10, 0}) == 150, "known: Slay is not 60 + 90");
-    check(estimateMinutes(Objective{ObjectiveType::Retrieve, 10, 0}) == 180, "known: Retrieve is not 60 + 120");
+    check(estimateMinutes(Objective{ObjectiveType::Retrieve, 10, 0}) == 120, "known: Retrieve is not 60 + 60");
     check(estimateMinutes(std::nullopt) == 180, "known: nothing known is not 60 + 120");
 
     // At the door: a new floor that is really a Hold of 8 is expected like any unknown floor.
