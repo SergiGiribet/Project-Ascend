@@ -80,8 +80,9 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 //       lines after it, or loading throws std::runtime_error: it stopped early, and whatever was after
 //       the cut is not guessed at. A version 1 save, from before the marker, loads without one and is
 //       refused with one.
-//       A version 3 save has to say the game clock and its scale ("clock", "scale"), or loading
-//       throws std::runtime_error. A version 1 or 2 save, from before the clock, is refused with
+//       A version 3 save has to say the game clock and its scale ("clock", "scale"), and the last
+//       computer time the game saw ("lastSeen", above 0), and each of its sorties when it left
+//       ("departed"), or loading throws std::runtime_error. A version 1 or 2 save, from before the clock, is refused with
 //       either; it loads at scale 1, the one it was played at, with the clock at the last computer
 //       time it had seen (lastSeen, or a sortie's departure if one is later), so that every sortie is
 //       due at the same moment as before. Whatever the version, loading throws std::runtime_error if

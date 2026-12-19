@@ -576,9 +576,16 @@ static void checkOneSortiePerParty(const std::vector<Sortie> &sorties)
 // how the game was played, and it must not speed up now -- so the clock is the last computer time the
 // game had seen: lastSeen, or a departure after it, as one sortie sent after the last catchUp has.
 // From there on it moves like any other, and every sortie is due at the moment it was due before.
+// A version 3 save has to say, too, the last computer time the game saw and when each sortie left
+// (QA, #23). The clock moves by the real time since lastSeen, so without it -- or with 0, which no game
+// writes: a new game sets it as it starts -- the first look would count every second since 1970 as gone
+// by, and every sortie would be back at once; and a sortie without its departure would have left at
+// second 0. Before version 3 neither is refused: a save from before 6a has no lastSeen and could have
+// no sortie out, and one with lastSeen 0 gets the latest departure as its clock, below.
 // Then, for every version: the scale has to be one the game can run at, the clock cannot be before
 // 0, and no sortie can have left after it, or before it began.
-static void checkClock(int version, bool hasClock, bool hasScale, GameState &state)
+static void checkClock(int version, bool hasClock, bool hasScale, bool hasLastSeen,
+                       const std::vector<bool> &hasDeparted, GameState &state)
 {
     const std::string named = "Save file is version " + std::to_string(version) + " and has ";
     if (version >= 3)
@@ -587,6 +594,15 @@ static void checkClock(int version, bool hasClock, bool hasScale, GameState &sta
             throw std::runtime_error("Save file has no clock");
         if (!hasScale)
             throw std::runtime_error("Save file has no scale");
+        if (!hasLastSeen)
+            throw std::runtime_error("Save file has no lastSeen");
+        if (state.lastSeen <= 0)
+            throw std::runtime_error("Save file has a lastSeen of " + std::to_string(state.lastSeen)
+                                     + ", before any time the game can have seen");
+        for (size_t i = 0; i < state.sorties.size(); ++i)
+            if (!hasDeparted[i])
+                throw std::runtime_error("Save file has sortie " + std::to_string(state.sorties[i].number)
+                                         + " without its departure");
     }
     else
     {
@@ -668,6 +684,8 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
                        // fs and picks the alternative every field after it is written into.
     bool onSortieEstimate = false;     // whether onSortie had an "estimate" line
     std::vector<bool> hasEstimate;     // the same for each sortie read, in state.sorties' order
+    bool onSortieDeparted = false;     // and a "departed" line
+    std::vector<bool> hasDeparted;
     std::string section;
 
     // The sortie a [climber] or [fallen] block belongs to: the last one read, which saveGame writes
@@ -705,6 +723,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
         {
             state.sorties.push_back(onSortie);
             hasEstimate.push_back(onSortieEstimate);
+            hasDeparted.push_back(onSortieDeparted);
         }
         else if (section == "climber")
             lastSortie().climbers.push_back(buildUnit(pending));
@@ -739,7 +758,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 
     // 0 until the first line is read; that line has to be the version.
     int version = 0;
-    bool hasClock = false, hasScale = false;
+    bool hasClock = false, hasScale = false, hasLastSeen = false;
     bool ended = false;
     bool firstLine = true;
 
@@ -823,6 +842,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             section = "sortie";
             onSortie = Sortie();
             onSortieEstimate = false;
+            onSortieDeparted = false;
             continue;
         }
 
@@ -886,7 +906,11 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             else if (key == "highestFloor")     state.highestFloor = std::stoi(value);
             else if (key == "incursionCount")   state.incursionCount = std::stoi(value);
             else if (key == "nextUnitId")       state.nextUnitId = std::stoi(value);
-            else if (key == "lastSeen")         state.lastSeen = std::stoll(value);
+            else if (key == "lastSeen")
+            {
+                state.lastSeen = std::stoll(value);
+                hasLastSeen = true;
+            }
             else if (key == "clock")
             {
                 state.clock = std::stoll(value);
@@ -952,7 +976,11 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             if (key == "number")            onSortie.number     = std::stoi(value);
             else if (key == "party")        onSortie.partyIndex = std::stoi(value);
             else if (key == "floor")        onSortie.floor      = std::stoi(value);
-            else if (key == "departed")     onSortie.leftAt = std::stoll(value);
+            else if (key == "departed")
+            {
+                onSortie.leftAt = std::stoll(value);
+                onSortieDeparted = true;
+            }
             else if (key == "estimate")
             {
                 onSortie.estimate = std::stoi(value);
@@ -1077,7 +1105,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
         if (s.number == 0)
             s.number = ++state.incursionCount;
 
-    checkClock(version, hasClock, hasScale, state);
+    checkClock(version, hasClock, hasScale, hasLastSeen, hasDeparted, state);
     checkEstimates(version, hasEstimate, state.sorties);
     // Sorties from before the report was copied as they left: they get the floor's report as it is now,
     // which is what entering would have read before.

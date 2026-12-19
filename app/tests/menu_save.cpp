@@ -160,6 +160,7 @@ static void writeStart()
     roster.addUnit(makeUnit(5, "Edric", 100));
     state.nextUnitId = 6;
     state.essence = 300;
+    state.lastSeen = 1; // a version 3 save says when the game last looked (QA, #23): long ago
     const int party = barracks.create("Party 1");
     barracks.assign(1, party, roster);
     barracks.assign(2, party, roster);
@@ -538,7 +539,7 @@ static void dismiss()
 }
 
 // The start save, and on top of it: Edric a trainee under Dagny, and Party 1 (Anselm and Brannoc) sent
-// up floor 1 at second 0 of the game clock, so it is long due; nothing seen since.
+// up floor 1 at second 0 of the game clock, so it is long due; nothing seen since second 1.
 static void writeDue()
 {
     GameState state;
@@ -555,7 +556,7 @@ static void writeDue()
     sortie.leftAt = 0;
     sortie.seed = 12345;
     state.sorties.push_back(sortie);
-    state.lastSeen = 0;
+    state.lastSeen = 1;
     saveGame("save.txt", state, roster, barracks, camp);
 }
 

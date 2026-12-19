@@ -67,6 +67,7 @@ struct World
     World(int units, int essence)
     {
         state.essence = essence;
+        state.lastSeen = 1; // a version 3 save says when the game last looked (QA, #23): long ago
         const int party = barracks.create("Party 1");
         for (int id = 1; id <= units; ++id)
         {
