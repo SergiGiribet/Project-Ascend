@@ -2,7 +2,7 @@
 // steps they played and the way down say so -- not after a flat length per floor. Uses the real
 // encounters and injuries, so it runs from a directory with resources/ in it, like the other tests.
 //
-//   1. steps     -- a floor 1 Hold of 3 rounds, sent at game second 0. Entering is call 0 and costs
+//   1. steps     -- a floor 1 Hold of 3 rounds, sent at game second 0 (and floor 2, entered as soon). Entering is call 0 and costs
 //                   nothing, after the 30-minute march up: not entered at 29:59, entered at 30:00.
 //                   Each round is owed 30 game minutes after the one before it, so the last of the
 //                   three is played at 2:00:00 and the floor is taken then -- and the party is still
@@ -23,7 +23,8 @@
 //                   nothing known 4. launchSortie stores what was known, not what the floor is.
 //   7. save      -- version 4: played and result are kept, and a sortie continues as if never saved.
 //                   A version 4 save refuses a sortie without played or result, with an unknown result,
-//                   with an estimate of 0, or with a count that does not fit its mission. An older save
+//                   with an estimate of 0, or with a count that does not fit its mission (a Hold's
+//                   round, a Retrieve's passes). An older save
 //                   with a sortie already on its floor refuses (the game never wrote one); one without
 //                   loads, not entered and going.
 #include "Incursion.h"
@@ -263,6 +264,16 @@ static void steps()
     check(!w.outAfter(1000 + back), "steps: not back at returnAt");
     check(w.printed.find("=== Sortie 1: Party 1, floor 1 ===") != std::string::npos,
           "steps: the return is not told");
+
+    // The march does not grow with the floor: floor 2 is entered at 30:00 too.
+    World two(3, 2);
+    two.send(1000, 1, 2);
+    two.outAfter(1000 + 30 * MIN - 1, 1);
+    s = two.sortieOf(1);
+    check(s && s->played == 0, "steps: floor 2 entered before 30:00");
+    two.outAfter(1000 + 30 * MIN, 1);
+    s = two.sortieOf(1);
+    check(s && s->played == 1, "steps: floor 2 not entered at 30:00, so the march grows with the floor");
 }
 
 static void over()
@@ -489,6 +500,17 @@ static void save()
             "played", "a Hold of 3 rounds still going after its fourth call");
     refused(replaceFirst(onFloor, "result ongoing\n", "result cleared\n"), "played",
             "a Hold of 3 rounds taken after one");
+
+    // A Retrieve's passes are its played calls but one.
+    World search;
+    search.state.floorObjectives[1] = Objective{ObjectiveType::Retrieve, 5, 0};
+    search.send(1000);
+    search.outAfter(1000 + 60 * MIN);
+    const std::string searching = search.saveText("search.txt");
+    check(searching.find("\nplayed 2\n") != std::string::npos && searching.find("\npasses 1\n") != std::string::npos,
+          "save: a Retrieve one pass in is not saved as played 2 and passes 1");
+    check(outcomeOf(searching) == "loaded", "save: a Retrieve one pass in does not load: " + outcomeOf(searching));
+    refused(replaceFirst(searching, "\npasses 1\n", "\npasses 2\n"), "played", "a Retrieve whose passes are not its played but one");
 
     // Not entered yet: played 0. Saying it has played anything refuses.
     World door;
