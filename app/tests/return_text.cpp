@@ -15,7 +15,9 @@
 //   1. The return applies everything first, printing nothing, and only then tells it, in this order: a
 //      neutral heading, "=== Sortie 7: Party 1, floor 3 ===", which gives nothing away; the chronicle;
 //      one line per fallen, "<Name>'s name is cut into the Necropolis.", in the order they fell; the
-//      result, with the record and the essence; and those who came back -- or, when nobody did, "No
+//      result, with the record and the essence; when the floor was taken and nobody came back, "What
+//      the floor paid them stays up there, with them." (question 4, 2026-12-19); and those who came
+//      back -- or, when nobody did, "No
 //      one came back to tell it. The tower remembers." (Girquell, 2026-12-18). Nothing is saved and nothing
 //      is read from the keyboard in between: by the first character printed, home has it all.
 //   2. The graves are inscribed in the order they fell, behind those already there, and only the
@@ -30,9 +32,10 @@
 //   7. A unit with no trait is wounded as "<Name> is wounded.", with the space -- it used to read
 //      "Aldois wounded.". No unit in the game has no trait today (the Generator gives one or two, and
 //      the injury that takes Reckless or Boaster away gives Alert), but the line must not depend on it.
-//   5. Floor taken and nobody back: the essence and the record still arrive (as before; the open
-//      design question is the debate's question 4). taken_by_nobody.cpp checks the figures; here the
-//      text of that return is held to the same order.
+//   5. Floor taken and nobody back: the record rises, but the essence stays up there (the debate's
+//      question 4, decided 2026-12-19), and the return says so between the result and the tower's
+//      line. taken_by_nobody.cpp checks the figures; here the text of that return is held to the same
+//      order.
 // Every case is counted, and any count at 0 means the case was not reached and fails the run.
 //
 // It only uses the public API, so it builds against the sources from before step 6 (60d2411) and
@@ -127,6 +130,7 @@ private:
 
 static const std::string EMPTY_NECROPOLIS = "The Necropolis is empty. No name has been written here... yet.\n";
 static const std::string NOBODY_BACK = "No one came back to tell it. The tower remembers.\n";
+static const std::string STAYS = "What the floor paid them stays up there, with them.\n";
 static const std::string COME_BACK =
     "They come back down still carrying their wounds. Only rest away from the tower will mend them.\n";
 
@@ -338,8 +342,12 @@ static void oneReturn(ObjectiveType type, int difficulty, unsigned seed, bool re
     check(count(told, NOBODY_BACK) == (team.getMembersIds().empty() ? 1u : 0u)
               && (team.getMembersIds().empty() ? told.find("They come back down") == std::string::npos : true),
           when, "\"No one came back to tell it.\" is not there exactly when nobody came back");
+    // Only a floor taken pays, so only a floor taken with nobody back leaves anything up there.
+    const bool stays = team.getMembersIds().empty() && cleared;
+    check(count(told, STAYS) == (stays ? 1u : 0u), when,
+          "\"What the floor paid them stays up there\" is not there exactly when the floor was taken and nobody came back");
     const std::string whole = heading + done.chronicle + "\n" + fallenLines + (fallenLines.empty() ? "" : "\n")
-                              + closing + back;
+                              + closing + (stays ? STAYS : "") + back;
     if (told != whole)
     {
         size_t i = 0;
@@ -361,10 +369,10 @@ static void oneReturn(ObjectiveType type, int difficulty, unsigned seed, bool re
     if (cleared && done.climbers.empty())
     {
         ++c.takenByNobody;
-        // 5. Taken with nobody back: the floor's essence and the record still come, and are told after
-        //    the names.
-        check(w.state.highestFloor == 3 && done.essence >= 3 && w.state.essence == essenceBefore + done.essence,
-              when, "taken with nobody back, and the record or the essence did not arrive");
+        // 5. Taken with nobody back: the record comes, the floor's essence stays up there, and it is
+        //    told after the names.
+        check(w.state.highestFloor == 3 && done.essence >= 3 && w.state.essence == essenceBefore,
+              when, "taken with nobody back, and the record did not arrive or the essence did");
     }
     if (cleared && !done.climbers.empty()) ++c.takenBack;
     if (!cleared && !done.climbers.empty()) ++c.heldBack;
