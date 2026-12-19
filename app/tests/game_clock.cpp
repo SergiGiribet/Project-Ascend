@@ -38,6 +38,11 @@
 //   6. range     -- a version 3 save loads with scale 1 and 1000 and refuses with 0, 1001 and -3; it
 //                   refuses without its clock or scale, with a clock before 0, and with a sortie that
 //                   left after the clock.
+//   7. estimate  -- a sortie stores what the player was told to expect as it leaves (sortieMinutes, for
+//                   now), and the waiting list counts down from that, not from when they will really
+//                   be back. A version 3 save keeps it and refuses a sortie without one or with a
+//                   negative one; a sortie from a version 1 or 2 save gets sortieMinutes, and one of
+//                   those with an estimate line refuses.
 #include "Incursion.h"
 #include "SaveGame.h"
 #include "Utils.h"
@@ -411,6 +416,7 @@ static std::string newSave()
     l.state.clock = 9000;
     l.state.scale = 10;
     l.state.sorties.at(0).leftAt = 8000;
+    l.state.sorties.at(0).estimate = 90;
     saveGame(DIR + "new.txt", l.state, l.roster, l.barracks, l.camp);
     return readAll(DIR + "new.txt");
 }
@@ -450,6 +456,58 @@ static void range()
           "range: a sortie that left before 0 loads");
 }
 
+static void estimate()
+{
+    World w;
+    w.state.lastSeen = 1000;
+    if (!w.send(1000))
+        return;
+    Sortie &sortie = w.state.sorties.at(0);
+    check(sortie.estimate == 90, "estimate: a floor 1 sortie leaves expecting " + std::to_string(sortie.estimate)
+                                     + " minutes, not 90");
+
+    // Told to expect ten hours: the list says so, though they are due at 90 minutes.
+    sortie.estimate = 600;
+    std::ostringstream out;
+    std::streambuf *old = std::cout.rdbuf(out.rdbuf());
+    printSorties(w.state, w.postings.barracks());
+    std::cout.rdbuf(old);
+    const std::string list = out.str();
+    check(list.find("Expected back in about 10 hours.") != std::string::npos,
+          "estimate: the waiting list does not count down from the estimate: " + list);
+    check(w.outAfter(1000 + FLOOR_ONE - 1) && !w.outAfter(1000 + FLOOR_ONE),
+          "estimate: the estimate moved when they are back");
+
+    // Saved and loaded, it is the same.
+    Loaded l;
+    loadText(newSave(), l);
+    check(l.outcome == "loaded" && l.state.sorties.size() == 1 && l.state.sorties[0].estimate == 90,
+          "estimate: a version 3 save does not keep it");
+    const std::string save = newSave();
+    check(outcomeOf(replaceFirst(save, "\nestimate 90\n", "\nestimate 240\n")) == "loaded",
+          "estimate: a version 3 save with an estimate of 240 does not load");
+    check(outcomeOf(replaceFirst(save, "\nestimate 90\n", "\n"))
+              == "runtime_error: Save file has sortie 1 without its estimate",
+          "estimate: a version 3 save without it loads");
+    check(outcomeOf(replaceFirst(save, "\nestimate 90\n", "\nestimate -5\n"))
+              == "runtime_error: Save file has sortie 1 with a negative estimate: -5",
+          "estimate: a version 3 save with a negative one loads");
+
+    // From before the estimate: the formula it left under -- floor 2's, here.
+    for (int version : {1, 2})
+    {
+        const std::string text = replaceFirst(replaceFirst(oldSave(version, 4900), "\nn 1\n", "\nn 2\n"),
+                                              "\nfloor 1\n", "\nfloor 2\n");
+        Loaded old;
+        loadText(text, old);
+        check(old.outcome == "loaded" && old.state.sorties.size() == 1 && old.state.sorties[0].estimate == 120,
+              "estimate: a version " + std::to_string(version) + " floor 2 sortie does not get 120: " + old.outcome);
+        check(outcomeOf(replaceFirst(text, "\nseed 41\n", "\nseed 41\nestimate 120\n"))
+                  == "runtime_error: Save file is version " + std::to_string(version) + " and has an estimate for sortie 1",
+              "estimate: a version " + std::to_string(version) + " save with an estimate loads");
+    }
+}
+
 int main()
 {
     std::filesystem::create_directories(DIR);
@@ -467,6 +525,8 @@ int main()
         migrate();
         std::cout << "6. range" << std::endl;
         range();
+        std::cout << "7. estimate" << std::endl;
+        estimate();
     }
     catch (const std::exception &e)
     {

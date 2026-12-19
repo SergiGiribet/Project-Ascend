@@ -48,6 +48,13 @@ void runScoutMission(int scoutId, Postings &postings, Roster &roster, GameState 
 //       from every party and from the camp (Postings::purgeDead): a scout is picked from the whole
 //       roster, so they may belong to any party, to the camp, or to neither.
 
+int sortieMinutes(int floor);
+// Pre: floor >= 1.
+// Post: The 6a placeholder for how long a sortie to `floor` takes, in game minutes: the march up and
+//       back, 15 minutes a floor each way, plus a flat hour on the floor. It is still both the estimate
+//       launchSortie stores and how long a sortie really takes; 6c-3b replaces it. loadGame gives it
+//       as the estimate to a sortie from a save older than the estimate.
+
 void advanceClock(GameState &state, long long realNow);
 // Pre: None.
 // Post: If realNow is later than state.lastSeen, the game clock moves on by the real seconds between
@@ -74,6 +81,7 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
 //       what the player was shown is what they will face. The seed is drawn from `rng` here and
 //       never again: from this line on, the sortie owes nothing to anything that happens at home.
 //       The sortie does not carry the party yet: advanceSortie copies it as they enter.
+//       It stores what the player is to expect, sortie.estimate (sortieMinutes for now).
 //       The moment they leave is the game clock's, advanced (advanceClock) to realNow() as the player
 //       says yes, and not before: the dialogue can take as long as the player likes.
 
@@ -169,7 +177,8 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 void printSorties(const GameState &state, const Barracks &barracks);
 // Pre: Every sortie in state.sorties must name a party that still exists.
 // Post: Prints one line per party currently inside the tower -- the sortie's number, which party,
-//       the floor they went up to, and roughly how long until they are due: "Sortie 7: Party 1 went
+//       the floor they went up to, and roughly how long until they are due by their estimate -- never
+//       by when they will really be back, which would give the outcome away: "Sortie 7: Party 1 went
 //       up to floor 4. Expected back in about 2 hours." -- or nothing at all when none are out. "Went
 //       up", not "is on": it stays true whatever they are doing up there. This is the only place the
 //       player is told that a sortie exists, so it runs before the menu, every time.

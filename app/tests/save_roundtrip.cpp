@@ -114,6 +114,7 @@ number 8
 party 1
 floor 2
 departed 4000
+estimate 120
 seed 77
 essence 0
 mission hold
@@ -332,6 +333,7 @@ number 10
 party 2
 floor 1
 departed 4200
+estimate 90
 seed 79
 
 [sortie]
@@ -339,6 +341,7 @@ number 8
 party 0
 floor 2
 departed 4000
+estimate 120
 seed 77
 essence 7
 mission hold
@@ -389,6 +392,7 @@ number 9
 party 1
 floor 1
 departed 4500
+estimate 90
 seed 78
 
 [end]
@@ -480,6 +484,11 @@ int main()
          "runtime_error: Save file has a scale out of range: 0", ""},
         {"\nclock 5000",            "\nclock 3999",
          "runtime_error: Save file has sortie 8 leaving at 4000, outside the clock: 3999", ""},
+        {"\nestimate 120",          "",
+         "runtime_error: Save file has sortie 8 without its estimate", ""},
+        {"\nestimate 120",          "\nestimate -1",
+         "runtime_error: Save file has sortie 8 with a negative estimate: -1", ""},
+        {"\nestimate 120",          "\nestimate x",            "invalid_argument", ""},
         // The rest of the file.
         {"\ntype 1",                "\ntype 9",
          "runtime_error: Save file has an unknown objective type: 9", ""},

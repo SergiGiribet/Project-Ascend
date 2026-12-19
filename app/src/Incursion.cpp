@@ -522,7 +522,7 @@ void runScoutMission(int scoutId, Postings &postings, Roster &roster, GameState 
 
 // 6a placeholder: the march up and back, plus a flat hour on the floor. In 6c the flat hour is
 // replaced by what the resolution actually costs, and this function goes away.
-static int sortieMinutes(int floor)
+int sortieMinutes(int floor)
 {
     return 2 * MARCH_PER_FLOOR * floor + 60;
 }
@@ -1114,6 +1114,7 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
     sortie.partyIndex   = partyIndex;
     sortie.floor        = startFloor;
     sortie.leftAt       = state.clock;
+    sortie.estimate     = sortieMinutes(startFloor);
     sortie.seed         = static_cast<unsigned int>(rng());
     // The number is said now, so the player has it to look for in the waiting list, the heading and
     // the graves (decided 2026-12-16).
@@ -1219,11 +1220,13 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
     }
 }
 
-// How much of a sortie is still ahead of them, in GAME minutes, by the game clock `now`.
+// How much of a sortie is still ahead of them by what the player was told to expect, in GAME minutes,
+// by the game clock `now`. The estimate and not sortieLength: the waiting list must not know when they
+// will really be back.
 static int minutesLeft(const Sortie &sortie, long long now)
 {
     long long elapsed = (now - sortie.leftAt) / 60;
-    int left = sortieLength(sortie) - static_cast<int>(elapsed);
+    int left = sortie.estimate - static_cast<int>(elapsed);
     return left > 0 ? left : 0;
 }
 
