@@ -765,8 +765,9 @@ the fallen until then.
   essence; and those who came back. Nothing is saved or read from the keyboard in between. A
   scout's grave stores 0 and prints no number, a party's says `(sortie N)`, and the empty
   Necropolis says "No name has been written here... yet.", which stays true while the dead wait up
-  there. A floor taken with nobody back still brings its essence and the record, as before (the
-  debate's question 4, to be looked at again in 6c-3). `app/tests/return_text.cpp` checks it, and
+  there. A floor taken with nobody back still brought its essence and the record, as before (the
+  debate's question 4, to be looked at again in 6c-3; *since question 4 was built, 2026-12-19, only
+  the record*). `app/tests/return_text.cpp` checks it, and
   that `returnSortie` refuses (throws, before anything lands) a sortie that does not carry exactly its
   party. The number is said on setting out, `Party 2 sets out. Sortie 7.`, and in the waiting list,
   `Sortie 7: Party 1 went up to floor 4. Expected back in about 2 hours.`; the late line ("They
@@ -823,7 +824,8 @@ What Girquell settled:
   wipe comes back on the estimate. With A the living and the dead mix.
 - **The four points the whole team agreed on are confirmed as they are:** (1) a fixed march of 30
   game minutes each way, instead of 15 per floor; (2) a floor taken with nobody back raises the
-  record, but its essence stays up there ("What the floor paid them stays up there, with them."); (3)
+  record, but its essence stays up there ("What the floor paid them stays up there, with them.";
+  built 2026-12-19, see *Question 4 built*); (3)
   a clock wound forward by hand is accepted, even again and again: the game does not freeze, and a
   return is never undone; (4) the playtest scale is 10, stored in the save. *Revised the same day:
   without `ASCEND_TIME_SCALE` the game runs at 1, normal speed; the playtest's 10 is
@@ -954,6 +956,30 @@ none of these lines and does not read the estimate, which only the calendar does
   report, reads the same at every moment and both scales.
 - Left out, as planned: the question 4 PR, and the text for a party wiped whole (Girquell's open
   question).
+
+**Question 4 built** *(2026-12-19)*. A floor taken with nobody back: the record rises, but what the
+floor paid them -- its essence, and a Retrieve's extra -- stays up there. `returnSortie` adds
+`sortie.essence` to home only if somebody came back to carry it (`sortie.climbers` not empty), and
+with nobody back it says so after the result and before the tower's own line:
+
+```
+=== Floor taken ===
+Tower record: floor 5  |  Essence: 100
+What the floor paid them stays up there, with them.
+No one came back to tell it. The tower remembers.
+```
+
+Only a floor taken pays (the floor's essence when it is cleared, a Retrieve's extra just before), so a
+floor lost carries none, and the line is never said there. The rule lives in `returnSortie`, so a sortie
+saved after the floor was taken and before the news came home (version 4, `result cleared`) is held to
+it once loaded; the save format does not change. Experience goes with the dead too, as it always has:
+the fallen leave the roster.
+`app/tests/taken_by_nobody.cpp` checks the figures on every mission (with somebody back the essence
+still comes home, a floor lost carries none, and the saved case loads and comes home the same), and
+`app/tests/return_text.cpp` the line's place. The equivalence run against `10ef560` is DIFFERENT on
+purpose, and exactly as written down before it ran: in the 12 cases of its grid taken with nobody
+left, the essence on the result line and in the state goes down by what the floor paid, and the new
+line follows the result; nothing else moves (g++ and clang++).
 
 ### 2e — Personalities, and the closing measurement
 
