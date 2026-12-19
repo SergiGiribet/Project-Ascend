@@ -847,9 +847,13 @@ identical against `94f0c8c`, with g++ and with clang++):
   from moving time: `launchSortie` and `printSorties` read the computer's as it was, so a party sent
   with the date wound back came back at once. A party leaves at the clock moved on to the moment the
   player says yes.
-- The scale is `ASCEND_TIME_SCALE` if it is set, otherwise the save's, and 10 for a new game
-  (`chooseTimeScale`). A variable that is not a whole number from 1 to 1000 stops the game as it
-  starts, and a save with a scale outside that range refuses to load. A new scale does not move the
+- The scale is the game's own and lives in the save. A new game starts at `ASCEND_TIME_SCALE` if it
+  is set, otherwise at the default, and saves it; the default is one named constant,
+  `GameState::NEW_GAME_SCALE`, 10 for now and likely to change. **`ASCEND_TIME_SCALE` is never saved
+  over a game that exists** *(Girquell, 2026-12-19)*: if it is set, the clock runs at it for that run
+  only (`GameState::scaleThisRun`, not saved), and the save keeps the scale it had, so the next run
+  without the variable goes back to it (`applyTimeScale`). A variable that is not a whole number from
+  1 to 1000 stops the game as it starts, and a save with a scale outside that range refuses to load. A new scale does not move the
   sorties already out: what is stored is game time (`Sortie::leftAt`, which was `departedAt`), and the
   scale only says how fast it runs from then on.
 - `Sortie::estimate`, in game minutes, is stored as they leave. For now it is `sortieMinutes`, and it
@@ -1120,7 +1124,8 @@ logs** say how the slope feels. Neither replaces the other.
 1. `SessionLog` records what the player types, not only what the game prints -- otherwise a log
    from someone else says what happened to them but never what they chose (backlog).
 2. A playtest value for `ASCEND_TIME_SCALE`, so a week of evenings reaches the curve. *Decided
-   2026-12-19: 10, kept in the save, and back to 1 before the release; built in 6c-3a.*
+   2026-12-19: 10, kept in the save, and back to 1 before the release; built in 6c-3a. The variable
+   overrides a game that exists for that run only, and is saved only by a new game.*
 3. A way to collect `sessions/*.log` from the players.
 
 **And two housekeeping items that should not wait for any milestone:**
