@@ -825,8 +825,9 @@ What Girquell settled:
   game minutes each way, instead of 15 per floor; (2) a floor taken with nobody back raises the
   record, but its essence stays up there ("What the floor paid them stays up there, with them."); (3)
   a clock wound forward by hand is accepted, even again and again: the game does not freeze, and a
-  return is never undone; (4) the playtest scale is 10, stored in the save, and back to 1 before the
-  release.
+  return is never undone; (4) the playtest scale is 10, stored in the save. *Revised the same day:
+  without `ASCEND_TIME_SCALE` the game runs at 1, normal speed; the playtest's 10 is
+  `ASCEND_TIME_SCALE=10`, and only a new game saves the variable (see 6c-3a built).*
 - **The model wanted is live command**: watching the incursion as it happens and giving the party
   orders. It is put off until there is visual content to watch. Its two halves are already out of
   Phase 2 -- *Player input while a sortie runs* and *Real-time visualisation*, under *Explicitly NOT
@@ -848,14 +849,16 @@ identical against `94f0c8c`, with g++ and with clang++):
   with the date wound back came back at once. A party leaves at the clock moved on to the moment the
   player says yes.
 - The scale is the game's own and lives in the save. A new game starts at `ASCEND_TIME_SCALE` if it
-  is set, otherwise at the default, and saves it; the default is one named constant,
-  `GameState::NEW_GAME_SCALE`, 10 for now and likely to change. **`ASCEND_TIME_SCALE` is never saved
-  over a game that exists** *(Girquell, 2026-12-19)*: if it is set, the clock runs at it for that run
-  only (`GameState::scaleThisRun`, not saved), and the save keeps the scale it had, so the next run
-  without the variable goes back to it (`applyTimeScale`). A variable that is not a whole number from
-  1 to 1000 stops the game as it starts, and a save with a scale outside that range refuses to load. A new scale does not move the
-  sorties already out: what is stored is game time (`Sortie::leftAt`, which was `departedAt`), and the
-  scale only says how fast it runs from then on.
+  is set, otherwise at the default, and saves it. The default is one named constant,
+  `GameState::NEW_GAME_SCALE`: **1, normal speed** *(Girquell, 2026-12-19)*. The playtest's 10 is
+  `ASCEND_TIME_SCALE=10`, and a test that needs 10 sets it or passes it in, never through the default.
+  **`ASCEND_TIME_SCALE` is never saved over a game that exists** *(Girquell, 2026-12-19)*: if it is
+  set, the clock runs at it for that run only (`GameState::scaleThisRun`, not saved), and the save
+  keeps the scale it had, so the next run without the variable goes back to it (`applyTimeScale`). A
+  variable that is not a whole number from 1 to 1000 stops the game as it starts, and a save with a
+  scale outside that range refuses to load. A new scale does not move the sorties already out: what
+  is stored is game time (`Sortie::leftAt`, which was `departedAt`), and the scale only says how
+  fast it runs from then on.
 - `Sortie::estimate`, in game minutes, is stored as they leave. For now it is `sortieMinutes`, and it
   is what the waiting list counts down from; when they are really back still comes from
   `sortieLength`. 6c-3b gives each its own formula.
@@ -1124,8 +1127,8 @@ logs** say how the slope feels. Neither replaces the other.
 1. `SessionLog` records what the player types, not only what the game prints -- otherwise a log
    from someone else says what happened to them but never what they chose (backlog).
 2. A playtest value for `ASCEND_TIME_SCALE`, so a week of evenings reaches the curve. *Decided
-   2026-12-19: 10, kept in the save, and back to 1 before the release; built in 6c-3a. The variable
-   overrides a game that exists for that run only, and is saved only by a new game.*
+   2026-12-19: 10, as `ASCEND_TIME_SCALE=10`; without it the game runs at 1. The variable overrides
+   a game that exists for that run only, and is saved only by a new game. Built in 6c-3a.*
 3. A way to collect `sessions/*.log` from the players.
 
 **And two housekeeping items that should not wait for any milestone:**
