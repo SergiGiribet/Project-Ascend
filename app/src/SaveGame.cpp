@@ -13,11 +13,12 @@
 // marker has to be there, and only a save that has it is whole. Saves from before the marker are
 // version 1 -- every save the game ever wrote starts with "version 1" -- and they still load without
 // it, as they always have: for those, a file that stops between two blocks cannot be told apart from
-// one that is whole.
-static const int SAVE_VERSION = 2;
+// one that is whole. Version 3 (6c-3a) adds the game clock: "clock" and "scale" at the top, and a
+// sortie's "departed" is the game clock's from then on, no longer the computer's.
+static const int SAVE_VERSION = 3;
 static const std::string END_MARKER = "[end]";
 
-// The version line, whole: "version 1" or "version 2" and nothing else. Throws std::runtime_error for
+// The version line, whole: "version 1", "version 2" or "version 3" and nothing else. Throws std::runtime_error for
 // any other line, naming it.
 static int readVersion(const std::string &line)
 {
@@ -111,6 +112,8 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
     out << "version " << SAVE_VERSION << "\n";
     out << "essence " << state.essence << "\n";
     out << "lastSeen " << state.lastSeen << "\n";
+    out << "clock " << state.clock << "\n";
+    out << "scale " << state.scale << "\n";
     out << "highestFloor " << state.highestFloor << "\n";
     out << "incursionCount " << state.incursionCount << "\n";
     out << "nextUnitId " << state.nextUnitId << "\n";
@@ -548,6 +551,49 @@ static void checkOneSortiePerParty(const std::vector<Sortie> &sorties)
                                          + std::to_string(sorties[j].number));
 }
 
+// The game clock (6c-3a). A version 3 save has to say what it is and how fast it runs: without them
+// every sortie's departure means nothing. A save from before it never wrote either, and is refused with
+// one -- the game never wrote such a thing, and what it would mean is not guessed at; it is given the
+// clock it was played on instead. Before version 3, every time was the computer's, at scale 1 -- that is
+// how the game was played, and it must not speed up now -- so the clock is the last computer time the
+// game had seen: lastSeen, or a departure after it, as one sortie sent after the last catchUp has.
+// From there on it moves like any other, and every sortie is due at the moment it was due before.
+// Then, for every version: the scale has to be one the game can run at, the clock cannot be before
+// 0, and no sortie can have left after it, or before it began.
+static void checkClock(int version, bool hasClock, bool hasScale, GameState &state)
+{
+    const std::string named = "Save file is version " + std::to_string(version) + " and has ";
+    if (version >= 3)
+    {
+        if (!hasClock)
+            throw std::runtime_error("Save file has no clock");
+        if (!hasScale)
+            throw std::runtime_error("Save file has no scale");
+    }
+    else
+    {
+        if (hasClock)
+            throw std::runtime_error(named + "a clock");
+        if (hasScale)
+            throw std::runtime_error(named + "a scale");
+        state.scale = 1;
+        state.clock = state.lastSeen;
+        for (const Sortie &s : state.sorties)
+            state.clock = std::max(state.clock, s.leftAt);
+        state.lastSeen = state.clock;
+    }
+
+    if (state.scale < GameState::MIN_SCALE || state.scale > GameState::MAX_SCALE)
+        throw std::runtime_error("Save file has a scale out of range: " + std::to_string(state.scale));
+    if (state.clock < 0)
+        throw std::runtime_error("Save file has a clock before 0: " + std::to_string(state.clock));
+    for (const Sortie &s : state.sorties)
+        if (s.leftAt < 0 || s.leftAt > state.clock)
+            throw std::runtime_error("Save file has sortie " + std::to_string(s.number)
+                                     + " leaving at " + std::to_string(s.leftAt)
+                                     + ", outside the clock: " + std::to_string(state.clock));
+}
+
 bool loadGame(const std::string &path, GameState &state, Roster &roster,
               Barracks &barracks, TrainingCamp &camp)
 {
@@ -639,6 +685,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 
     // 0 until the first line is read; that line has to be the version.
     int version = 0;
+    bool hasClock = false, hasScale = false;
     bool ended = false;
     bool firstLine = true;
 
@@ -774,6 +821,16 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             else if (key == "incursionCount")   state.incursionCount = std::stoi(value);
             else if (key == "nextUnitId")       state.nextUnitId = std::stoi(value);
             else if (key == "lastSeen")         state.lastSeen = std::stoll(value);
+            else if (key == "clock")
+            {
+                state.clock = std::stoll(value);
+                hasClock = true;
+            }
+            else if (key == "scale")
+            {
+                state.scale = std::stoi(value);
+                hasScale = true;
+            }
             continue;
         }
 
@@ -949,6 +1006,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
         if (s.number == 0)
             s.number = ++state.incursionCount;
 
+    checkClock(version, hasClock, hasScale, state);
     checkOneSortiePerParty(state.sorties);
     for (const Sortie &s : state.sorties)
         checkCarriedParty(s, roster, barracks);

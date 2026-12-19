@@ -14,6 +14,7 @@
 #include "TrainingCamp.h"
 #include "Postings.h"
 #include "Sortie.h"
+#include "Utils.h"
 
 struct Encounter
 {
@@ -47,8 +48,18 @@ void runScoutMission(int scoutId, Postings &postings, Roster &roster, GameState 
 //       from every party and from the camp (Postings::purgeDead): a scout is picked from the whole
 //       roster, so they may belong to any party, to the camp, or to neither.
 
+void advanceClock(GameState &state, long long realNow);
+// Pre: None.
+// Post: If realNow is later than state.lastSeen, the game clock moves on by the real seconds between
+//       them times state.scale, and lastSeen becomes realNow. Otherwise nothing changes: a computer
+//       clock wound BACK does not move time at all, so a party cannot be un-returned, or sent "before"
+//       one already out, by changing the date. Winding it forward while the game is closed is not
+//       preventable and is accepted (Girquell, 2026-12-19): the game does not freeze, and a return is
+//       never undone. The scale only says how fast the clock goes from now on: a sortie already out
+//       keeps the game time it left at, and the game time that has already gone by stays gone by.
+
 std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roster &roster,
-                                   GameState &state, std::mt19937 &rng);
+                                   GameState &state, std::mt19937 &rng, const RealClock &realNow);
 // Pre: partyIndex must name a party that exists in the Barracks, and `team` must be that party.
 // Post: Runs the departure dialogue -- refuses an empty party, asks which floor, shows what is
 //       known about it (a forecast if it has been stood on, a scout's account if one was bought,
@@ -63,6 +74,8 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
 //       what the player was shown is what they will face. The seed is drawn from `rng` here and
 //       never again: from this line on, the sortie owes nothing to anything that happens at home.
 //       The sortie does not carry the party yet: advanceSortie copies it as they enter.
+//       The moment they leave is the game clock's, advanced (advanceClock) to realNow() as the player
+//       says yes, and not before: the dialogue can take as long as the player likes.
 
 // What one step of a floor came to. Ongoing goes first on purpose: it is what a forgotten
 // initialisation gets, and one step too many costs a round, while a floor wrongly taken is a
@@ -133,7 +146,7 @@ bool resolveSortie(const Sortie &sortie, Team &team, Roster &roster, GameState &
 
 void catchUp(Postings &postings, Roster &roster, GameState &state,
              const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries,
-             std::mt19937 &rng);
+             std::mt19937 &rng, const RealClock &realNow);
 // Pre: Every sortie in state.sorties must name a party that still exists.
 // Post: Brings the world up to the present. Any sortie whose time is up is taken out of
 //       state.sorties and played out -- printing everything that happened up there, in one go,
@@ -142,15 +155,14 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 //       tick has anything to tell, it is told right after that return, under its own heading: a
 //       blank line, "=== Meanwhile, at the training camp ===", and the camp's lines two spaces in.
 //       A tick with nothing to tell prints nothing, heading included.
-//       state.lastSeen is advanced to now.
+//       First the game clock is advanced to realNow() (advanceClock); what is due is then read from
+//       the game clock alone.
 //       When several are due at once they are played out in the order they came back, not the
 //       order they left; back at the same moment, the lower number goes first. Each one leaves
 //       state.sorties only as its turn comes, so the rest that resting heals never includes a unit
 //       still up there -- whether its sortie is due later or was due in this same call and is
 //       waiting for its turn.
-//       A system clock that has been wound BACK does not move time at all: `now` is clamped to
-//       lastSeen, so a party cannot be un-returned by changing the date. Winding it forward while
-//       the game is closed is not preventable and is accepted.
+//       A system clock that has been wound BACK does not move time at all (advanceClock).
 //       Called on every redraw of the main menu and of the tower submenu, so it must be cheap and
 //       must be safe to call when nothing is due -- which is nearly always.
 
@@ -162,7 +174,9 @@ void printSorties(const GameState &state, const Barracks &barracks);
 //       up", not "is on": it stays true whatever they are doing up there. This is the only place the
 //       player is told that a sortie exists, so it runs before the menu, every time.
 //       It reads nothing of what has happened up there (fs, chronicle, climbers, fallen, essence):
-//       home waits for the party to be back to hear of it (decided 2026-12-16).
+//       home waits for the party to be back to hear of it (decided 2026-12-16). The time is the game
+//       clock as it stands, state.clock: it reads no clock of its own, so it says what catchUp, right
+//       before it, has just seen.
 
 bool partyIsAway(const GameState &state, int partyIndex);
 // Pre: None.

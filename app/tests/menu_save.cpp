@@ -538,7 +538,7 @@ static void dismiss()
 }
 
 // The start save, and on top of it: Edric a trainee under Dagny, and Party 1 (Anselm and Brannoc) sent
-// up floor 1 at second 1 of the clock, so it is long due; nothing seen since.
+// up floor 1 at second 0 of the game clock, so it is long due; nothing seen since.
 static void writeDue()
 {
     GameState state;
@@ -552,7 +552,7 @@ static void writeDue()
     sortie.number = ++state.incursionCount;
     sortie.partyIndex = 0;
     sortie.floor = 1;
-    sortie.leftAt = 1;
+    sortie.leftAt = 0;
     sortie.seed = 12345;
     state.sorties.push_back(sortie);
     state.lastSeen = 0;
@@ -645,7 +645,8 @@ static long long towerDueAt = 0;
 
 // The start save, and on top of it, as writeDue: Edric under Dagny, and Party 1 up floor 1 -- but due
 // two seconds from now, not long ago. A floor 1 sortie lasts 2 * 15 + 60 game minutes (sortieLength in
-// Incursion.cpp); realSeconds turns them into real seconds at whatever scale the test runs.
+// Incursion.cpp). At scale 1 a game second is a real one: the clock is put two seconds short of it, and
+// was last seen now.
 static void writeTowerDue()
 {
     GameState state;
@@ -660,10 +661,12 @@ static void writeTowerDue()
     sortie.partyIndex = 0;
     sortie.floor = 1;
     towerDueAt = nowSeconds() + 2;
-    sortie.leftAt = towerDueAt - realSeconds(2 * 15 * 1 + 60);
+    sortie.leftAt = 0;
     sortie.seed = 12345;
     state.sorties.push_back(sortie);
-    state.lastSeen = 0;
+    state.scale = 1;
+    state.lastSeen = towerDueAt - 2;
+    state.clock = 60LL * (2 * 15 * 1 + 60) - 2;
     saveGame("save.txt", state, roster, barracks, camp);
 }
 

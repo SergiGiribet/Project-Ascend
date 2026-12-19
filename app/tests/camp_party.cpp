@@ -114,7 +114,7 @@ int main()
             state.sorties.push_back(sortie);
             std::mt19937 rng(42);
             std::string error = quietly("", [&] {
-                catchUp(postings, roster, state, encounters, injuries, rng);
+                catchUp(postings, roster, state, encounters, injuries, rng, nowSeconds);
             });
             if (!error.empty())
             {
@@ -190,7 +190,7 @@ int main()
             }
             std::mt19937 rng(42);
             std::string error = quietly("", [&] {
-                catchUp(postings, roster, state, encounters, injuries, rng);
+                catchUp(postings, roster, state, encounters, injuries, rng, nowSeconds);
             });
             if (!error.empty())
                 ++throws;

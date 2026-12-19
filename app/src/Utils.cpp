@@ -1,4 +1,5 @@
 #include "Utils.h"
+#include "GameState.h"
 
 #ifdef _WIN32
 #define NOMINMAX
@@ -11,6 +12,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <algorithm>
+#include <string>
 
 
 int readChoice()
@@ -83,30 +85,34 @@ std::tm localTime(std::time_t t)
 }
 
 // MSVC deprecates getenv because the pointer it returns can be invalidated by a later putenv in
-// the same process. Nothing here ever sets an environment variable, and the value is copied into
-// an int before the call returns, so the pointer never outlives the statement that reads it.
+// the same process. Nothing in the game ever sets an environment variable, and chooseTimeScale reads
+// the value before anything else can.
 #ifdef _MSC_VER
 #pragma warning(push)
 #pragma warning(disable : 4996)
 #endif
-static int readScale()
+const char *timeScaleVariable()
 {
-    const char *raw = std::getenv("ASCEND_TIME_SCALE");
-    if (raw == nullptr)
-        return 1;
-    return std::max(1, std::atoi(raw));
+    return std::getenv("ASCEND_TIME_SCALE");
 }
 #ifdef _MSC_VER
 #pragma warning(pop)
 #endif
 
-int timeScale()
+int chooseTimeScale(const char *variable, std::optional<int> saved)
 {
-    static const int scale = readScale();
-    return scale;
-}
+    if (variable == nullptr)
+        return saved ? *saved : GameState::NEW_GAME_SCALE;
 
-long long realSeconds(int gameMinutes)
-{
-    return static_cast<long long>(gameMinutes) * 60 / timeScale();
+    // Digits only, and few enough that the number cannot overflow before it is compared: "10x", "+10",
+    // " 10" and "" are refused like "0" and "5000", not read as whatever atoi would make of them.
+    const std::string text = variable;
+    const bool digits = !text.empty() && text.size() <= 9
+                        && text.find_first_not_of("0123456789") == std::string::npos;
+    const int scale = digits ? std::stoi(text) : 0;
+    if (scale < GameState::MIN_SCALE || scale > GameState::MAX_SCALE)
+        throw std::runtime_error("ASCEND_TIME_SCALE has to be a whole number from "
+                                 + std::to_string(GameState::MIN_SCALE) + " to "
+                                 + std::to_string(GameState::MAX_SCALE) + ": \"" + text + "\"");
+    return scale;
 }
