@@ -6,6 +6,7 @@
 #define GAMESTATE_H
 
 #include <map>
+#include <optional>
 #include <vector>
 
 #include "Necropolis.h"
@@ -45,18 +46,23 @@ struct GameState {
                                                 // tower is read from it -- when a party left, when it is
                                                 // due -- and never from the computer's. advanceClock is
                                                 // the only thing that moves it, and only forwards.
-    int scale = 1;                              // How many game seconds go by for each real one. A save
-                                                // keeps it; a new game starts at NEW_GAME_SCALE, and
-                                                // ASCEND_TIME_SCALE, when it is set, overrides both
-                                                // (chooseTimeScale). 1 here because a save from before
-                                                // the clock (version 1 or 2) loads with 1: that game was
-                                                // played at 1 and must not speed up.
+    int scale = 1;                              // How many game seconds go by for each real one: the
+                                                // game's own, the one the save keeps. A new game starts
+                                                // at ASCEND_TIME_SCALE if it is set, otherwise at
+                                                // NEW_GAME_SCALE, and keeps it (applyTimeScale). 1 here
+                                                // because a save from before the clock (version 1 or 2)
+                                                // loads with 1: that game was played at 1 and must not
+                                                // speed up.
+    std::optional<int> scaleThisRun;            // NOT saved. ASCEND_TIME_SCALE over a game that already
+                                                // exists: the clock runs at it for this run only, and
+                                                // the save keeps `scale` (Girquell, 2026-12-19). Empty
+                                                // when nothing overrides `scale`.
 
     static constexpr int MIN_SCALE = 1;         // A scale outside these refuses to load or to start:
     static constexpr int MAX_SCALE = 1000;      // below 1 time stops or runs back, and far above 1000
                                                 // nothing is a test any more.
     static constexpr int NEW_GAME_SCALE = 10;   // The playtest's (Girquell, 2026-12-19): back to 1 before
-                                                // the release.
+                                                // the release. The ONE place the default lives.
 };
 
 #endif

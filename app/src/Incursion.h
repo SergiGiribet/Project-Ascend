@@ -58,7 +58,8 @@ int sortieMinutes(int floor);
 void advanceClock(GameState &state, long long realNow);
 // Pre: None.
 // Post: If realNow is later than state.lastSeen, the game clock moves on by the real seconds between
-//       them times state.scale, and lastSeen becomes realNow. Otherwise nothing changes: a computer
+//       them times the scale this run goes at (state.scaleThisRun if it has one, otherwise
+//       state.scale), and lastSeen becomes realNow. Otherwise nothing changes: a computer
 //       clock wound BACK does not move time at all, so a party cannot be un-returned, or sent "before"
 //       one already out, by changing the date. Winding it forward while the game is closed is not
 //       preventable and is accepted (Girquell, 2026-12-19): the game does not freeze, and a return is

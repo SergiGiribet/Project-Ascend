@@ -93,8 +93,9 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 //       A [sortiereport] block after a [sortie] is what the scout had said as that sortie left; one
 //       before any [sortie] throws std::runtime_error, and so do two for one sortie and one in a
 //       save older than version 3. A sortie from such a save gets the [report] of its floor, if
-//       there is one. The scale loaded is the save's; ASCEND_TIME_SCALE is
-//       main's business (chooseTimeScale), not this function's. Parties are
+//       there is one. The scale loaded and written is the game's own,
+//       state.scale; state.scaleThisRun is never written, and ASCEND_TIME_SCALE is main's
+//       business (applyTimeScale), not this function's. Parties are
 //       written after the units they hold, and so is the training camp, so that every member
 //       already exists on the roster by the time something asks for it.
 //       A sortie from a save older than Sortie::number gets the next numbers in

@@ -1052,7 +1052,7 @@ void advanceClock(GameState &state, long long realNow)
 {
     if (realNow <= state.lastSeen)
         return;
-    state.clock += (realNow - state.lastSeen) * state.scale;
+    state.clock += (realNow - state.lastSeen) * state.scaleThisRun.value_or(state.scale);
     state.lastSeen = realNow;
 }
 
