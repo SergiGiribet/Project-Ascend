@@ -8,8 +8,6 @@
 #include <vector>
 #include <ctime>
 
-struct GameState;   // applyTimeScale; GameState.h includes far more than this header needs.
-
 constexpr const char *COLOR_RESET   = "\x1b[0m";
 constexpr const char *COLOR_GREEN   = "\x1b[32m";
 constexpr const char *COLOR_YELLOW  = "\x1b[33m";
@@ -75,16 +73,6 @@ int chooseTimeScale(const char *variable, std::optional<int> saved);
 //       written as nothing else, or this throws std::runtime_error naming it: the game does not
 //       start at a scale nobody asked for. At scale 1 a sortie takes real hours; the scale is what
 //       lets a test, a bot or a playtest take a sample at all.
-
-void applyTimeScale(GameState &state, const char *variable, bool returning);
-// Pre: If returning, state is a game loadGame has just loaded, so its scale is between
-//      GameState::MIN_SCALE and MAX_SCALE.
-// Post: The variable is never saved over a game that exists (Girquell, 2026-12-19). If returning and
-//       the variable is set, state.scaleThisRun becomes it and state.scale, the one the save keeps,
-//       does not change; if returning and it is not set, nothing changes. If not returning (a new
-//       game), state.scale becomes the variable if it is set, otherwise GameState::NEW_GAME_SCALE,
-//       and the save keeps that. A bad variable throws std::runtime_error as chooseTimeScale does,
-//       and then state does not change.
 
 std::tm localTime(std::time_t t);
 // Pre: None

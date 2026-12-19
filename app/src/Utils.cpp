@@ -116,11 +116,3 @@ int chooseTimeScale(const char *variable, std::optional<int> saved)
                                  + std::to_string(GameState::MAX_SCALE) + ": \"" + text + "\"");
     return scale;
 }
-
-void applyTimeScale(GameState &state, const char *variable, bool returning)
-{
-    if (!returning)
-        state.scale = chooseTimeScale(variable, std::nullopt);
-    else if (variable != nullptr)
-        state.scaleThisRun = chooseTimeScale(variable, state.scale);
-}

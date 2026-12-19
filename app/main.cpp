@@ -164,8 +164,9 @@ static Postings loadPostings(GameState &state, Roster &roster, bool &returning,
     TrainingCamp camp;
     returning = loadGame("save.txt", state, roster, barracks, camp);
     // The scale: ASCEND_TIME_SCALE, if it is set, runs this run, but only a new game saves it; a
-    // game that exists keeps its own. A bad one stops the game here, like a bad save.
-    applyTimeScale(state, timeScaleVariable(), returning);
+    // game that exists keeps its own, and the time it was closed goes by at that one. A bad one stops
+    // the game here, like a bad save.
+    applyTimeScale(state, timeScaleVariable(), returning, nowSeconds);
     // A new game's clock starts at 0, now: without this the first look at the clock would count every
     // second since 1970 as game time gone by.
     if (!returning)

@@ -1056,6 +1056,20 @@ void advanceClock(GameState &state, long long realNow)
     state.lastSeen = realNow;
 }
 
+void applyTimeScale(GameState &state, const char *variable, bool returning, const RealClock &realNow)
+{
+    if (!returning)
+    {
+        state.scale = chooseTimeScale(variable, std::nullopt);
+        return;
+    }
+    if (variable == nullptr)
+        return;
+    const int thisRun = chooseTimeScale(variable, state.scale);  // a bad one throws before anything moves
+    advanceClock(state, realNow());                               // the time closed, at the game's scale
+    state.scaleThisRun = thisRun;
+}
+
 std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roster &roster,
                                     GameState &state, std::mt19937 &rng, const RealClock &realNow)
 {

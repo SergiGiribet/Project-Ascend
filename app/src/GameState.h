@@ -54,9 +54,11 @@ struct GameState {
                                                 // loads with 1: that game was played at 1 and must not
                                                 // speed up.
     std::optional<int> scaleThisRun;            // NOT saved. ASCEND_TIME_SCALE over a game that already
-                                                // exists: the clock runs at it for this run only, and
-                                                // the save keeps `scale` (Girquell, 2026-12-19). Empty
-                                                // when nothing overrides `scale`.
+                                                // exists: the clock runs at it for this run only, from
+                                                // the moment the game opens -- the time it was closed
+                                                // went by at `scale` (QA, #24) -- and the save keeps
+                                                // `scale` (Girquell, 2026-12-19). Empty when nothing
+                                                // overrides `scale`.
 
     static constexpr int MIN_SCALE = 1;         // A scale outside these refuses to load or to start:
     static constexpr int MAX_SCALE = 1000;      // below 1 time stops or runs back, and far above 1000

@@ -66,6 +66,19 @@ void advanceClock(GameState &state, long long realNow);
 //       never undone. The scale only says how fast the clock goes from now on: a sortie already out
 //       keeps the game time it left at, and the game time that has already gone by stays gone by.
 
+void applyTimeScale(GameState &state, const char *variable, bool returning, const RealClock &realNow);
+// Pre: If returning, state is a game loadGame has just loaded, so its scale is between
+//      GameState::MIN_SCALE and MAX_SCALE.
+// Post: The variable is never saved over a game that exists (Girquell, 2026-12-19). If returning and
+//       the variable is set, the clock first moves on to realNow() at the game's own scale -- the
+//       time the game was closed is not part of this run, and counting it at the variable's would
+//       bring a sortie back early, for good (QA, #24) -- and then state.scaleThisRun becomes the
+//       variable, while state.scale, the one the save keeps, does not change. If returning and it is
+//       not set, nothing changes. If not returning (a new game), state.scale becomes the variable if
+//       it is set, otherwise GameState::NEW_GAME_SCALE, and the save keeps that; the clock is not
+//       touched. A bad variable throws std::runtime_error as chooseTimeScale does, and then state,
+//       the clock included, does not change.
+
 std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roster &roster,
                                    GameState &state, std::mt19937 &rng, const RealClock &realNow);
 // Pre: partyIndex must name a party that exists in the Barracks, and `team` must be that party.
