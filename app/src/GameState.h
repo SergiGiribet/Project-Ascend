@@ -61,8 +61,9 @@ struct GameState {
     static constexpr int MIN_SCALE = 1;         // A scale outside these refuses to load or to start:
     static constexpr int MAX_SCALE = 1000;      // below 1 time stops or runs back, and far above 1000
                                                 // nothing is a test any more.
-    static constexpr int NEW_GAME_SCALE = 10;   // The playtest's (Girquell, 2026-12-19): back to 1 before
-                                                // the release. The ONE place the default lives.
+    static constexpr int NEW_GAME_SCALE = 1;    // Normal speed (Girquell, 2026-12-19). The playtest's 10
+                                                // is ASCEND_TIME_SCALE=10, not this. The ONE place the
+                                                // default lives.
 };
 
 #endif
