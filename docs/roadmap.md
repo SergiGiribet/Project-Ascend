@@ -860,11 +860,15 @@ identical against `94f0c8c`, with g++ and with clang++):
 - Save version 3: `clock` and `scale` at the top; `estimate` in each `[sortie]`, whose `departed` is
   game seconds from now on; and a `[sortiereport]` block after a sortie that left with a scout's word.
   A version 3 save without its clock, its scale or an estimate refuses to load, and so does one with a
-  clock or an estimate below 0, or a sortie that left after the clock. Versions 1 and 2 load at scale
-  1, so the game on disk does not speed up, with the clock at the last computer time they had seen
-  (`lastSeen`, or a departure after it): every sortie is due at the same second as before, and gets
-  `sortieMinutes` as its estimate and its floor's `[report]`. One of them with any of the new keys or
-  blocks refuses. `app/tests/game_clock.cpp` and `app/tests/sortie_report.cpp` check it;
+  clock or an estimate below 0, or a sortie that left after the clock. So does one without `lastSeen`
+  or with it at 0 or below, and one with a sortie without its `departed` (QA, #23): the clock moves by
+  the real time since `lastSeen`, so without it every second since 1970 would count as gone by and
+  every sortie would be back at once. Versions 1 and 2 load at scale 1, so the game on disk does not
+  speed up, with the clock at the last computer time they had seen (`lastSeen`, or a departure after
+  it): every sortie is due at the same second as before, and gets `sortieMinutes` as its estimate and
+  its floor's `[report]`. They still load without `lastSeen` or with 0: the game wrote saves without
+  it before 6a, with no sortie out, and with a sortie out the clock is its departure. One of them with
+  any of the new keys or blocks refuses. `app/tests/game_clock.cpp` and `app/tests/sortie_report.cpp` check it;
   `save_roundtrip` and `save_end` are on version 3.
 - Left for 6c-3b, as planned: `played` and `result`, refusing a version 1 or 2 save with a sortie
   mid-floor, and the calendar itself.
