@@ -52,7 +52,8 @@
 //                   those with an estimate line refuses.
 //   8. this run  -- ASCEND_TIME_SCALE is never saved over a game that exists (Girquell, 2026-12-19). The
 //                   real game, a version 1 save at scale 1, opened with the variable at 50, runs at 50
-//                   and saves 1; loaded again without it, it runs at 1. A new game saves the variable,
+//                   and saves 1; loaded again without it, it runs at 1. A game saved at 10 and opened
+//                   without the variable keeps running at 10. A new game saves the variable,
 //                   or NEW_GAME_SCALE without one, which is 1: without the variable the game runs at
 //                   normal speed, and the playtest's 10 comes only from ASCEND_TIME_SCALE=10 (Girquell,
 //                   2026-12-19). Where a test needs 10 it sets it, never through the default. A bad
@@ -604,6 +605,19 @@ static void thisRun()
         advanceClock(again.state, again.state.lastSeen + 10);
         check(again.state.scale == 1 && !again.state.scaleThisRun && again.state.clock == before + 10,
               "this run: loaded again without the variable, it does not run at its own 1");
+    }
+
+    // A game that exists at 10, without the variable: it keeps its 10, not the new game's 1.
+    Loaded ten;
+    loadText(newSave(), ten);
+    check(ten.outcome == "loaded", "this run: the version 3 save does not load: " + ten.outcome);
+    if (ten.outcome == "loaded")
+    {
+        applyTimeScale(ten.state, nullptr, true);
+        const long long before = ten.state.clock;
+        advanceClock(ten.state, ten.state.lastSeen + 10);
+        check(ten.state.scale == 10 && !ten.state.scaleThisRun && ten.state.clock == before + 100,
+              "this run: a game saved at 10, opened without the variable, does not run at its own 10");
     }
 
     GameState fresh;
