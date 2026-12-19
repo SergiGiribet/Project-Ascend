@@ -541,10 +541,11 @@ std::optional<Objective> knownObjective(int floor, const GameState &state)
 }
 
 // How many steps a floor typically takes, by what is known of it: a Hold or a Rescue its rounds,
-// a Slay and a Retrieve what tests/step_counts measures them to take, and an unknown floor as long
-// as the longest of those.
+// a Slay and a Retrieve what tests/step_counts measures them to take, and an unknown floor 4. A
+// Retrieve was 4 until 6c-3c: most living Retrieves came home early, and being late said far more
+// about a wipe than for any other mission; with 2 it says about as much as the rest.
 static const int TYPICAL_SLAY_STEPS = 3;
-static const int TYPICAL_RETRIEVE_STEPS = 4;
+static const int TYPICAL_RETRIEVE_STEPS = 2;
 static const int TYPICAL_UNKNOWN_STEPS = 4;
 
 int estimateMinutes(const std::optional<Objective> &known)

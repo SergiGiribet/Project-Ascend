@@ -76,7 +76,7 @@ int estimateMinutes(const std::optional<Objective> &known);
 // Pre: None.
 // Post: How long a sortie is expected to take, in game minutes, from what is known of the floor: the
 //       march up and down plus STEP_MINUTES for each step it typically takes -- a Hold or a Rescue its
-//       rounds, a Slay 3, a Retrieve 4, and 4 when nothing is known. Calibrated by tests/step_counts.
+//       rounds, a Slay 3, a Retrieve 2, and 4 when nothing is known. Calibrated by tests/step_counts.
 
 long long returnAt(const Sortie &sortie);
 // Pre: sortie.result is not Ongoing: the floor is over (throws std::logic_error otherwise).
