@@ -38,10 +38,16 @@
 //                   version 3 with that clock and scale 1. One with a clock or a scale line refuses.
 //   6. range     -- a version 3 save loads with scale 1 and 1000 and refuses with 0, 1001 and -3; it
 //                   refuses without its clock or scale, with a clock before 0, and with a sortie that
-//                   left after the clock.
+//                   left after the clock. It refuses without lastSeen, or with lastSeen 0 or below --
+//                   the clock would count every second since 1970 as gone by, and every sortie would
+//                   be back at once (QA, #23) -- and with a [sortie] without its departure, which
+//                   would have left at second 0. A version 1 or 2 save without lastSeen, or with 0,
+//                   still loads: the game wrote them before 6a, and the migration gives the clock the
+//                   latest departure instead.
 //   7. estimate  -- a sortie stores what the player was told to expect as it leaves (sortieMinutes, for
 //                   now), and the waiting list counts down from that, not from when they will really
-//                   be back. A version 3 save keeps it and refuses a sortie without one or with a
+//                   be back, also once game time has gone by. A sortie to floor 2 expects 120. A
+//                   version 3 save keeps it and refuses a sortie without one or with a
 //                   negative one; a sortie from a version 1 or 2 save gets sortieMinutes, and one of
 //                   those with an estimate line refuses.
 #include "Incursion.h"
@@ -124,12 +130,14 @@ struct World
         state.floorObjectives[1] = Objective{ObjectiveType::Hold, 5, 3};
     }
 
-    // Sends Party 1 to floor 1 with the real clock at `now`, as main.cpp does.
-    bool send(long long now)
+    // Sends Party 1 with the real clock at `now`, as main.cpp does: to floor 1, or to `floor` when the
+    // record lets the dialogue ask.
+    bool send(long long now, int floor = 0)
     {
         realTime = now;
         std::optional<Sortie> sortie;
-        const std::string error = quietly("1\n", [&] {
+        const std::string keys = (floor > 0 ? std::to_string(floor) + "\n" : std::string()) + "1\n";
+        const std::string error = quietly(keys, [&] {
             sortie = launchSortie(0, postings.barracks().at(0), roster, state, rng, realClock);
         });
         check(error.empty(), "launchSortie throws: " + error);
@@ -465,6 +473,28 @@ static void range()
     check(outcomeOf(replaceFirst(save, "\ndeparted 8000\n", "\ndeparted -1\n"))
               == "runtime_error: Save file has sortie 1 leaving at -1, outside the clock: 9000",
           "range: a sortie that left before 0 loads");
+
+    // What the clock moves from, and when each sortie left (QA, #23).
+    check(outcomeOf(replaceFirst(save, "\nlastSeen 6000\n", "\n")) == "runtime_error: Save file has no lastSeen",
+          "range: a version 3 save without lastSeen loads");
+    for (const std::string seen : {"0", "-1"})
+        check(outcomeOf(replaceFirst(save, "\nlastSeen 6000\n", "\nlastSeen " + seen + "\n"))
+                  == "runtime_error: Save file has a lastSeen of " + seen + ", before any time the game can have seen",
+              "range: a version 3 save with lastSeen " + seen + " gives \""
+                  + outcomeOf(replaceFirst(save, "\nlastSeen 6000\n", "\nlastSeen " + seen + "\n")) + "\"");
+    check(outcomeOf(replaceFirst(save, "\ndeparted 8000\n", "\n"))
+              == "runtime_error: Save file has sortie 1 without its departure",
+          "range: a version 3 [sortie] without its departure loads");
+
+    // Before the clock, the game wrote saves without lastSeen (before 6a) and could not have had a sortie
+    // out in them; and one with lastSeen 0 and a sortie is still due when it was.
+    const std::string noSeen = replaceFirst(oldSave(1, 4900), "lastSeen 5000\n", "");
+    check(outcomeOf(noSeen) == "loaded", "range: a version 1 save without lastSeen does not load");
+    Loaded zero;
+    loadText(replaceFirst(oldSave(2, 4900), "lastSeen 5000\n", "lastSeen 0\n"), zero);
+    check(zero.outcome == "loaded" && zero.state.clock == 4900 && zero.state.lastSeen == 4900,
+          "range: a version 2 save with lastSeen 0 and a sortie does not load with the clock at its departure: "
+              + zero.outcome);
 }
 
 static void estimate()
@@ -486,8 +516,27 @@ static void estimate()
     const std::string list = out.str();
     check(list.find("Expected back in about 10 hours.") != std::string::npos,
           "estimate: the waiting list does not count down from the estimate: " + list);
+    // Two game hours on, eight are left (QA, #23: the list was only read as they left).
+    w.state.clock += 120 * 60;
+    std::ostringstream later;
+    old = std::cout.rdbuf(later.rdbuf());
+    printSorties(w.state, w.postings.barracks());
+    std::cout.rdbuf(old);
+    check(later.str().find("Expected back in about 8 hours.") != std::string::npos,
+          "estimate: two game hours on, the waiting list does not say eight are left: " + later.str());
+    w.state.clock -= 120 * 60;
     check(w.outAfter(1000 + FLOOR_ONE - 1) && !w.outAfter(1000 + FLOOR_ONE),
           "estimate: the estimate moved when they are back");
+
+    // Further up, further to go (QA, #23: every launch above was to floor 1).
+    World up;
+    up.state.lastSeen = 1000;
+    up.state.highestFloor = 1;
+    up.state.floorObjectives[2] = Objective{ObjectiveType::Hold, 5, 3};
+    if (up.send(1000, 2))
+        check(up.state.sorties.at(0).floor == 2 && up.state.sorties.at(0).estimate == 120,
+              "estimate: a floor 2 sortie leaves expecting " + std::to_string(up.state.sorties.at(0).estimate)
+                  + " minutes, not 120");
 
     // Saved and loaded, it is the same.
     Loaded l;
