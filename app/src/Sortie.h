@@ -95,7 +95,8 @@ struct Sortie {
                                     // still on the roster: returnSortie takes them off, and inscribes
                                     // the graves in this order.
     int essence = 0;                // What the tower has paid them so far: the floor, and a Retrieve's
-                                    // extra. returnSortie adds it to GameState::essence.
+                                    // extra. returnSortie adds it to GameState::essence if anybody
+                                    // comes back to carry it; with nobody back it stays up there.
 };
 
 // Whether the sortie carries its party yet: once it does, climbers and fallen between them hold every
