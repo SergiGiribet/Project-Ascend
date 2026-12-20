@@ -57,8 +57,9 @@
 //                   with a sortie already over, back before the clock, loads and comes home without the
 //                   rest overtaking the return.
 //  15. knock     -- a knock at the camp, near the maximum, lands between the rest before the return and
-//                   the rest after it: the order of the two and the cap is what a look gives, whenever
-//                   the look is.
+//                   the rest after it: Edric, 95/100, is knocked as one who was whole all along (rest
+//                   reached his maximum first), and looked at two hours later he is that plus two hours,
+//                   whenever the look is.
 #include "Incursion.h"
 #include "SaveGame.h"
 #include "Utils.h"
@@ -596,13 +597,13 @@ static void migrate()
 // Edric a trainee under Dagny, and Party 1 (Anselm, unhurt) back from floor 1 at 2:30. Edric starts so
 // that rest would take him past his maximum before the return, and the camp's tick on that return
 // knocks him: what he is left with depends on rest stopping at the return, the knock, and rest going on.
-static World campWorld(unsigned int seed)
+static World campWorld(unsigned int seed, int edric = 95)
 {
     World w;
     w.rng.seed(seed);
     w.unit(1, "Anselm", 100);
     w.unit(4, "Dagny", 100);
-    w.unit(5, "Edric", 95);
+    w.unit(5, "Edric", edric);
     w.party("Party 1", {1});
     w.postings.addTrainer(4, w.roster);
     w.postings.assignTrainee(4, 5, w.roster);
@@ -631,8 +632,12 @@ static void knock()
     check(seed != 0, "knock: no seed up to 3000 has the camp knock Edric below 90 on the return");
     if (seed == 0)
         return;
-    check(knocked >= 75, "knock: Edric is at " + str(knocked) + " after the knock: rest did not stop at the maximum "
-                             "before it (a scrape is 10 to 25)");
+    // Rest draws nothing, so the same seed knocks for the same; and rest up to the return takes Edric
+    // from 95 to his maximum before the knock, so he is left as one who was whole all along.
+    World whole = campWorld(seed, 100);
+    whole.look(1000 + r);
+    check(knocked == whole.health(5), "knock: Edric is at " + str(knocked) + " after the knock, and one whole from the "
+                                          "start at " + str(whole.health(5)) + ": rest did not reach the maximum before it");
     World later = campWorld(seed);
     later.look(1000 + r + 2 * HOUR);
     check(later.health(5) == capped(knocked, gain(r, r + 2 * HOUR)),
