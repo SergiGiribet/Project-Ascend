@@ -801,11 +801,14 @@ static void checkCalendar(int version, const std::vector<bool> &hasPlayed, const
 // Where rest was counted to (6c-4). A version 5 save has to say it, and a save from before has to not:
 // the loader ignores keys it does not know, so without this one would be taken in silence. Before
 // version 5 it is the nearest event still pending, and never later than the clock: the return of a
-// sortie over, the next call owed by one going. Every catchUp leaves every event after its clock, so
-// that falls between the last catchUp and the clock -- time the units at home spent at home -- and
-// never gives rest the game did not count; and rest cannot have passed an event, or the first catchUp
-// could not rest up to it. Then, for every version: not before 0, not after the clock, and not after
-// an event still pending. At the event is allowed: resting to where rest already is does nothing.
+// sortie over, the next call owed by one going (QA, debate 6c-4). Rest cannot have passed an event, or
+// the first catchUp could not rest up to it. In a version 4 save every catchUp left every event after
+// its clock, so this falls between the last catchUp and the clock -- time the units at home spent at
+// home -- and gives no rest the game did not count. Before version 4 the calls were not timed: a sortie
+// out for more than its march when the game last looked owes its first call before that look, and
+// rest is counted from that call -- at most the time since it, which the rest of those builds healed in
+// full at the first return anyway. Then, for every version: not before 0, not after the clock, and not
+// after an event still pending. At the event is allowed: resting to where rest already is does nothing.
 static void checkRested(int version, bool hasRested, GameState &state)
 {
     if (version >= 5 && !hasRested)
