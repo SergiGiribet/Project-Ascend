@@ -15,7 +15,7 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
 // Pre: None.
 // Post: Writes the whole game to path, replacing whatever was there. One slot, always: the
 //       save exists so the player can close the game, not so they can undo a death.
-//       It starts with "version 4" and its last line is "[end]", written after everything else, so
+//       It starts with "version 5" and its last line is "[end]", written after everything else, so
 //       that a save that stops early can be told from one that is whole (loadGame).
 //       It is written whole to path + ".tmp", in the same folder, and only once every byte is
 //       there is that file renamed over path. Until then path is not touched, so a save cut
@@ -73,7 +73,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 //       cannot be read -- not a regular file, no permission, locked, or whether it exists cannot be
 //       told -- throws std::runtime_error naming it, and so does a read that fails before the end.
 //       A "\r" at the end of a line, from CRLF line endings, is taken off before anything else.
-//       A file that exists has to start with its version line, exactly "version 1" to "version 4",
+//       A file that exists has to start with its version line, exactly "version 1" to "version 5",
 //       or loading throws std::runtime_error -- an empty one too. A UTF-8 byte order
 //       mark before it is skipped.
 //       A version 2 or later save has to end with an "[end]" line, exactly that, with nothing but blank
@@ -118,6 +118,14 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 //       Otherwise loading throws std::runtime_error, naming the unit, party or sortie concerned.
 //       A save from before these blocks loads only if none of its sorties had entered its floor.
 //       The calendar is not stored: when a sortie is back is worked out from it (returnAt).
+//       A version 5 save has to say where rest was counted to ("rested", in game seconds), or loading
+//       throws std::runtime_error; a save older than version 5 is refused with it, and gets the nearest
+//       event still pending, no later than the clock: for each sortie, returnAt if it is over and
+//       nextCallAt if it is going -- the clock itself if there are none (6c-4). Whatever the version,
+//       loading throws std::runtime_error if rested is below 0, after the clock, or after one of those
+//       events (at it is allowed).
+//       Whatever the version, a [unit] or a [climber] whose hp is below 1 or above its maxHp (so a
+//       maxHp below 1 too) throws std::runtime_error naming the unit: the game never wrote one.
 
 
 #endif

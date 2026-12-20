@@ -19,7 +19,9 @@
 // "estimate", in game minutes; and a [sortiereport] block after a sortie that left with a scout's word.
 // Version 4 (6c-3b) adds each sortie's calendar: "played", the calls of advanceSortie made so far, and
 // "result", what the last one came to. From version 4 the game saves sorties already on their floor.
-static const int SAVE_VERSION = 4;
+// Version 5 (6c-4) adds "rested" at the top, after the clock: how far rest has been counted, in game
+// seconds (GameState::rested).
+static const int SAVE_VERSION = 5;
 static const std::string END_MARKER = "[end]";
 
 // A sortie's result as the save writes it, in words, and back.
@@ -152,6 +154,7 @@ void saveGame(const std::string &path, const GameState &state, const Roster &ros
     out << "essence " << state.essence << "\n";
     out << "lastSeen " << state.lastSeen << "\n";
     out << "clock " << state.clock << "\n";
+    out << "rested " << state.rested << "\n";
     out << "scale " << state.scale << "\n";
     out << "highestFloor " << state.highestFloor << "\n";
     out << "incursionCount " << state.incursionCount << "\n";
@@ -476,8 +479,14 @@ static void readDeathField(PendingDeath &p, const std::string &key, const std::s
     }
 }
 
+// A unit's health is between 1 and its maximum, in every version (6c-4): the game never wrote anything
+// else -- the dead leave the roster, or the copies up there, as they fall, and a knock at the camp
+// stops at 1 -- and with health above the maximum the cap of rest would take it away without a word.
 static Unit buildUnit(const PendingUnit &p)
 {
+    if (p.hp < 1 || p.hp > p.maxHp)
+        throw std::runtime_error("Save file has unit " + std::to_string(p.id) + " with hp " + std::to_string(p.hp)
+                                 + " of maxHp " + std::to_string(p.maxHp));
     Unit u(p.id);
     u.setName(p.name);
     u.setRace(p.race);
@@ -789,6 +798,43 @@ static void checkCalendar(int version, const std::vector<bool> &hasPlayed, const
     }
 }
 
+// Where rest was counted to (6c-4). A version 5 save has to say it, and a save from before has to not:
+// the loader ignores keys it does not know, so without this one would be taken in silence. Before
+// version 5 it is the nearest event still pending, and never later than the clock: the return of a
+// sortie over, the next call owed by one going. Every catchUp leaves every event after its clock, so
+// that falls between the last catchUp and the clock -- time the units at home spent at home -- and
+// never gives rest the game did not count; and rest cannot have passed an event, or the first catchUp
+// could not rest up to it. Then, for every version: not before 0, not after the clock, and not after
+// an event still pending. At the event is allowed: resting to where rest already is does nothing.
+static void checkRested(int version, bool hasRested, GameState &state)
+{
+    if (version >= 5 && !hasRested)
+        throw std::runtime_error("Save file has no rested");
+    if (version < 5)
+    {
+        if (hasRested)
+            throw std::runtime_error("Save file is version " + std::to_string(version) + " and has rested");
+        state.rested = state.clock;
+        for (const Sortie &s : state.sorties)
+            state.rested = std::min(state.rested, s.result == StepResult::Ongoing ? nextCallAt(s) : returnAt(s));
+    }
+
+    if (state.rested < 0)
+        throw std::runtime_error("Save file has rested before 0: " + std::to_string(state.rested));
+    if (state.rested > state.clock)
+        throw std::runtime_error("Save file has rested after the clock: " + std::to_string(state.rested)
+                                 + ", clock " + std::to_string(state.clock));
+    for (const Sortie &s : state.sorties)
+    {
+        const bool going = s.result == StepResult::Ongoing;
+        const long long event = going ? nextCallAt(s) : returnAt(s);
+        if (event < state.rested)
+            throw std::runtime_error("Save file has sortie " + std::to_string(s.number)
+                                     + (going ? " owed a call at " : " back at ") + std::to_string(event)
+                                     + ", before rested: " + std::to_string(state.rested));
+    }
+}
+
 bool loadGame(const std::string &path, GameState &state, Roster &roster,
               Barracks &barracks, TrainingCamp &camp)
 {
@@ -900,7 +946,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
 
     // 0 until the first line is read; that line has to be the version.
     int version = 0;
-    bool hasClock = false, hasScale = false, hasLastSeen = false;
+    bool hasClock = false, hasScale = false, hasLastSeen = false, hasRested = false;
     bool ended = false;
     bool firstLine = true;
 
@@ -1064,6 +1110,11 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
             {
                 state.scale = std::stoi(value);
                 hasScale = true;
+            }
+            else if (key == "rested")
+            {
+                state.rested = std::stoll(value);
+                hasRested = true;
             }
             continue;
         }
@@ -1274,6 +1325,7 @@ bool loadGame(const std::string &path, GameState &state, Roster &roster,
     checkOneSortiePerParty(state.sorties);
     for (const Sortie &s : state.sorties)
         checkCarriedParty(s, roster, barracks);
+    checkRested(version, hasRested, state);
 
     return true;
 }
