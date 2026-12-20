@@ -678,7 +678,7 @@ static void checkEstimates(int version, const std::vector<bool> &hasEstimate, st
 }
 
 // Where a sortie stands in its calendar has to be one the game can reach (6c-3b): a Hold's round is
-// its played calls, a Retrieve's passes one fewer, and so on. A save that says otherwise would play on
+// its played calls, a Retrieve's passes one fewer, essence only on a floor taken, and so on. A save that says otherwise would play on
 // from a floor no sortie was ever on, or come back at a time no step ended at.
 static void checkMission(const Sortie &s, const GameState &state)
 {
@@ -690,6 +690,11 @@ static void checkMission(const Sortie &s, const GameState &state)
         throw std::runtime_error(which + (s.fs ? " and a floor state" : " and no floor state"));
     if (s.result != StepResult::Ongoing && s.played < 2)
         throw std::runtime_error(which + ", over before a step was played");
+    // A floor pays only in the call that takes it (the floor's essence, a Retrieve's extra just
+    // before): essence on a floor going, lost or not yet entered is a save no game wrote (QA, #27).
+    if (s.essence > 0 && s.result != StepResult::Cleared)
+        throw std::runtime_error(which + " and " + std::to_string(s.essence) + " essence, on a floor "
+                                 + (s.result == StepResult::Lost ? "lost" : "not taken yet"));
     if (!s.fs)
         return;
 

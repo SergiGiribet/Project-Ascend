@@ -109,7 +109,7 @@ Climbing further is death.                             <- mathematically guarant
 **The return** (`returnSortie`: everything lands first, then this, with nothing saved or asked in
 between; the heading gives nothing away, each name comes after its story and before the reward, and
 the last two lines print only if someone is left alive -- if nobody is, the tower speaks in their
-place):
+place, and if the floor was taken, a line under the result says why the essence did not move):
 ```
 
 === Sortie <n>: <party>, floor <floor> ===
@@ -126,6 +126,14 @@ They come back down still carrying their wounds. Only rest away from the tower w
 ```
 With nobody left alive, the last two lines are instead:
 ```
+No one came back to tell it. The tower remembers.
+```
+And if the floor was taken with nobody left alive, its essence stays up there (Essence is the figure
+from before the sortie), and the result says so before the tower speaks:
+```
+=== Floor taken ===
+Tower record: floor <y>  |  Essence: <e>
+What the floor paid them stays up there, with them.
 No one came back to tell it. The tower remembers.
 ```
 

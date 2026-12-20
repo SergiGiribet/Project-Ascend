@@ -16,7 +16,9 @@
 // The setup makes the case common: one Greedy unit, far too strong for the floor (the find comes
 // on the first pass) and on 1 HP (any wound once the floor notices them kills). clearFloor always
 // pays the floor before anything else, so "died and was not paid" means exactly "died before the
-// floor was done". Pass: every such run is lost; and there is at least one, or this proves nothing.
+// floor was done". Paid is read from the chronicle ("The floor yields N essence."), not from home's
+// essence: since question 4 (2026-12-19) a floor taken with nobody back pays them up there and home
+// gets none of it. Pass: every such run is lost; and there is at least one, or this proves nothing.
 #include "Incursion.h"
 
 #include <iostream>
@@ -59,7 +61,7 @@ int main()
         std::cout.rdbuf(old);
 
         bool died = !roster.contains(1);
-        bool paid = state.essence > 0;
+        bool paid = sink.str().find("The floor yields ") != std::string::npos;
         if (died && !paid)
         {
             ++wipedUnpaid;

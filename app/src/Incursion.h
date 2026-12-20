@@ -172,14 +172,17 @@ void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster
 //      unit and the sortie, before anything lands -- home is left exactly as it was. That also
 //      refuses a sortie that never entered, which carries nobody.
 // Post: The party is back, and everything that happened up there reaches home, all of it and only
-//       now: sortie.essence is added to state.essence; each of sortie.fallen, in the order they fell,
+//       now: sortie.essence is added to state.essence -- unless nobody came back (sortie.climbers is
+//       empty), in which case what the floor paid them stays up there and home's essence does not
+//       move, though the record still rises; each of sortie.fallen, in the order they fell,
 //       is inscribed in the Necropolis and taken off the roster; each of sortie.climbers replaces its
 //       unit on the roster as it came down (wounds, injuries, traits, experience, level); the party is
 //       purged of its dead; and state.highestFloor rises if the floor was new and taken. Only then
 //       is it told, in this order: the heading, "=== Sortie N: <party>, floor F ===", which gives
 //       nothing away; sortie.chronicle; "<Name>'s name is cut into the Necropolis." for each of
-//       sortie.fallen, in the order they fell; the result, with the record and the essence; and
-//       those who came back -- or, if nobody did, "No one came back to tell it. The tower
+//       sortie.fallen, in the order they fell; the result, with the record and the essence; if
+//       the floor paid them and nobody came back, "What the floor paid them stays up there, with
+//       them."; and those who came back -- or, if nobody did, "No one came back to tell it. The tower
 //       remembers.". Nothing is printed, saved or read in between.
 //       By the Pre the sortie carries its party: advanceSortie copies it as they enter, and the
 //       check above holds it to that.
@@ -192,7 +195,7 @@ bool resolveSortie(const Sortie &sortie, Team &team, Roster &roster, GameState &
 // Post: Plays the floor out at once, with no regard for the calendar -- the game itself goes step by
 //       step through catchUp; this is for tests/equivalence.cpp and the tests -- with advanceSortie, on a copy of `sortie`, and brings the party back with
 //       returnSortie, so the whole chronicle is printed at the end, in one piece, and what it cost
-//       reaches home there, once: essence and experience awarded, the dead struck from the roster and
+//       reaches home there, once: essence (if anybody is back to carry it) and experience awarded, the dead struck from the roster and
 //       entered in the Necropolis, the survivors' wounds kept, and state.highestFloor raised if the
 //       floor was new and taken. Returns whether the floor was taken. `sortie` itself is left
 //       untouched.

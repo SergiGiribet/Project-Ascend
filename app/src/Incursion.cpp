@@ -1044,10 +1044,11 @@ StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster,
 // Everything the sortie brings home lands first, all of it and once, and only then is it told, in the
 // order decided on 2026-12-16: a heading that gives nothing away; the chronicle; one line per fallen,
 // in the order they fell, so the player finds each name in the story before the reward; the result,
-// with the record and the essence; and those who came back, or, if nobody did, "No one came back to
-// tell it. The tower remembers.". Nothing is printed, saved or asked in
+// with the record and the essence -- and, if the floor paid them and nobody came back, "What the floor
+// paid them stays up there, with them."; and those who came back, or, if nobody did, "No one came back
+// to tell it. The tower remembers.". Nothing is printed, saved or asked in
 // between, so there is no moment when home knows half.
-// What lands: the essence; the graves, in the order they fell, each taking its unit off the roster;
+// What lands: the essence, if anybody came back to carry it; the graves, in the order they fell, each taking its unit off the roster;
 // the survivors as they came down -- wounds, injuries, traits, experience and level -- over the
 // units that stayed on the roster as they left; the party purged of its dead; and the record.
 // On `cleared`: a floor cleared and then paid for on the way out (clearFloor's residual incident,
@@ -1093,7 +1094,11 @@ static void checkCarriesItsParty(const Sortie &sortie, const Team &team)
 void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster, GameState &state)
 {
     checkCarriesItsParty(sortie, team);
-    state.essence += sortie.essence;
+    // Nobody left to carry it down: what the floor paid them stays up there (question 4 of the
+    // 2026-12-16 debate, decided 2026-12-19). Only a floor taken pays, so this is a floor taken.
+    const bool unclaimed = sortie.climbers.empty() && sortie.essence > 0;
+    if (!unclaimed)
+        state.essence += sortie.essence;
     for (const Fallen &f : sortie.fallen)
     {
         state.necropolis.addRecord(f.record);
@@ -1122,6 +1127,8 @@ void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster
               << std::endl;
     std::cout << "Tower record: floor " << state.highestFloor
               << "  |  Essence: " << state.essence << std::endl;
+    if (unclaimed)
+        std::cout << "What the floor paid them stays up there, with them." << std::endl;
     if (!team.getMembersIds().empty())
     {
         std::cout << "They come back down still carrying their wounds. Only rest away from"
