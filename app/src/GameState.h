@@ -46,7 +46,14 @@ struct GameState {
                                                 // tower is read from it -- when a party left, when it is
                                                 // due -- and never from the computer's. advanceClock is
                                                 // the only thing that moves it, and only forwards.
-    int scale = 1;                              // How many game seconds go by for each real one: the
+    long long rested = 0;                       // GAME seconds: how far rest has been counted. Every unit
+                                                // at home -- not in the tower -- has the health it had at
+                                                // this second, and mends from here on (restUntil). Never
+                                                // after clock, and never after an event still pending: a
+                                                // call owed (nextCallAt) or a return (returnAt). catchUp
+                                                // brings it to clock; launchSortie moves the clock and not
+                                                // this, so a party leaves with the health it was shown.
+    int scale = 1;                             // How many game seconds go by for each real one: the
                                                 // game's own, the one the save keeps. A new game starts
                                                 // at ASCEND_TIME_SCALE if it is set, otherwise at
                                                 // NEW_GAME_SCALE, and keeps it (applyTimeScale). 1 here

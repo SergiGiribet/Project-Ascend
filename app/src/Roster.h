@@ -60,13 +60,12 @@ public:
     // Pre: None
     // Post: Removes the unit with the specified id from the roster; does nothing if no unit has that id.
 
-    void healRested(const std::vector<int> &notRestingIds);
-    // Pre: None.
-    // Post: Restores to full health every unit NOT in notRestingIds -- the bench and the camp.
-    //       Units in the list keep their wounds. Who belongs in it is the caller's business, not the
-    //       roster's: catchUp passes the party that just came down, which carries its wounds into
-    //       the next sortie, and every unit still in the tower, whose state belongs to its sortie
-    //       until the party is back. Permanent injuries are never healed, by either path.
+    void mend(long long amount, const std::vector<int> &notMendingIds);
+    // Pre: amount >= 0.
+    // Post: Every unit NOT in notMendingIds gains `amount` health, never above its maximum; units in
+    //       the list do not change. Nothing else moves: not the maximum, not STR or CON, and never a
+    //       permanent injury. Who is left out is the caller's business, not the roster's: restUntil
+    //       passes every unit in the tower, whose state belongs to its sortie until the party is back.
 
     // Display --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
     void printRoster(const std::map<int, std::string> &partyTags, const std::vector<int> &trainerIds,

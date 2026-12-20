@@ -605,7 +605,7 @@ std::string waitLineOf(int estimate, long long leftAt, long long now, int scale)
 
 // When the next call of advanceSortie is owed, in GAME seconds: entering (call 0) when the march up is
 // over, and each step STEP_MINUTES after the one before it.
-static long long nextCallAt(const Sortie &sortie)
+long long nextCallAt(const Sortie &sortie)
 {
     return sortie.leftAt + 60LL * (MARCH_MINUTES + STEP_MINUTES * static_cast<long long>(sortie.played));
 }
@@ -1302,6 +1302,33 @@ void disbandParty(Postings &postings, GameState &state, int index){
             s.partyIndex--;
 }
 
+// The grid rest is counted on, in game seconds: one HP for each P that begins.
+static const long long REST_PERIOD = 60LL * REST_MINUTES_PER_HP;
+
+// What a unit at home mends between game seconds `from` and `to`, before the cap. On one grid for
+// everybody, so that resting to b and then to c gives what resting to c gives: counting (to - from) / P
+// on each call instead would lose what is left over every time, and a game that looks often enough
+// would never mend at all.
+static long long restGain(long long from, long long to)
+{
+    return to / REST_PERIOD - from / REST_PERIOD;
+}
+
+long long mendsAt(const Unit &unit, long long rested)
+{
+    const Stats s = unit.getStats();
+    return (rested / REST_PERIOD + (s.getMaxHealth() - s.getHealth())) * REST_PERIOD;
+}
+
+void restUntil(Roster &roster, GameState &state, const Barracks &barracks, long long t)
+{
+    if (t < state.rested)
+        throw std::logic_error("restUntil: rest is counted to " + std::to_string(state.rested)
+                               + ", after " + std::to_string(t));
+    roster.mend(restGain(state.rested, t), awayUnitIds(state, barracks));
+    state.rested = t;
+}
+
 void catchUp(Postings &postings, Roster &roster, GameState &state,
             const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries,
             std::mt19937 &rng, const RealClock &realNow)
@@ -1344,8 +1371,11 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 
     for (const Sortie &s : back)
     {
+        // Home rests up to the moment they are back, while they are still in state.sorties and so
+        // left out: they rest from returnAt on, not from the climb, and not from this call. Before the
+        // camp's tick, which a knock near the maximum does not commute with.
+        restUntil(roster, state, postings.barracks(), returnAt(s));
         Team &team = postings.party(s.partyIndex);
-        std::vector<int> climbed = team.getMembersIds();
         state.sorties.erase(std::remove_if(state.sorties.begin(), state.sorties.end(),
                                         [&s](const Sortie &sortie)
                                         { return sortie.partyIndex == s.partyIndex;}),
@@ -1360,12 +1390,10 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
             for (const std::string &line : camp)
                 std::cout << "  " << line << std::endl;
         }
-
-        std::vector<int> notResting = climbed;
-        for (int id : awayUnitIds(state, postings.barracks()))
-            notResting.push_back(id);
-        roster.healRested(notResting);
     }
+
+    // 3. And up to now, always, whether anyone came back or not.
+    restUntil(roster, state, postings.barracks(), state.clock);
 }
 
 void printSorties(const GameState &state, const Barracks &barracks)
