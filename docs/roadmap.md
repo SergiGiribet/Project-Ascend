@@ -432,7 +432,9 @@ estimate, has already told you something before you read a line of it.
    returns decaying for floors well below your record.
 2. **Recovery must be slower than a sortie.** If a sortie is ~6h and a full heal is ~6h, nobody
    ever climbs hurt and `healRested` means nothing. Wounds only weigh if healing is clearly the
-   longer of the two. This is the knob that keeps the roster scarce.
+   longer of the two. This is the knob that keeps the roster scarce. *Built in 6c-4 (2026-12-20):
+   5 HP an hour of game time, and `step_counts` fails if, at parity, the worst wounded of a party
+   back takes less than twice the sortie to mend, at the median.*
 
 #### Ordering, which the dependencies decide by themselves
 
@@ -681,7 +683,7 @@ Three consequences worth writing down:
   of it all when they are back -- see *What home knows while a party is away*, below. This is not
   the rejected idea above: the outcome still does not exist until the steps are played, step by step.
   What must still hold is that nothing at home reaches in: the party cannot be changed while it is
-  away, and `healRested` excludes `awayUnitIds`.
+  away, and rest excludes `awayUnitIds` (`healRested` until 6c-4, `restUntil` since).
 - **The save grows** (done in 6c-2). A sortie in progress stores its floor state and its rng
   mid-sequence (`std::mt19937` writes and reads itself with `<<` and `>>`).
 - **The state is a common core plus a `std::variant`**, one alternative per mission
@@ -701,7 +703,7 @@ exactly where an intervention would go, and the structure leaves room for it.
 | 6c-1 | `resolveFloor` becomes `enterFloor` + a loop over `stepFloor`, **with identical behaviour** | pure refactor; proven with `app/tests/equivalence.sh` (1,080 sorties, output compared character for character against the commit before). The order of rng draws is the trap |
 | 6c-2 | `Sortie` carries the floor state and its rng; `advanceSortie` is one public call per step; the save stores a sortie stopped mid-floor | **identical behaviour** (equivalence against `1907bc6`); `app/tests/save_midfloor.cpp` stops a sortie at every point, saves, reloads and compares it with one that never stopped. `catchUp` still resolves a sortie whole when it is due: with no cost per step there is nothing yet to spread over time |
 | 6c-3 | Time per step: `catchUp` plays as many steps as the clock owes each sortie, on the sortie kept in `state.sorties`; the estimate, and `describeWait` (`waitLineOf` since 6c-3c) showing it | decided 2026-12-19 (*6c-3 decided*, below): 30 game minutes a step and a fixed march of 30, the same for every mission and floor. Built in three steps, 6c-3a, 6c-3b and 6c-3c. The chronicle it needed is built -- see below |
-| 6c-4 | Recovery slower than a sortie | today `healRested` restores **full** health to everyone not in the tower whenever any sortie comes back, so rest is instant |
+| 6c-4 | Recovery slower than a sortie | decided 2026-12-20 (*6c-4 decided*, below): rest goes with the game clock, 5 HP an hour of game time at home, from the moment a party is back, never in the tower. Built in steps: **PR 1** the mechanic and save version 5; PR 2 the texts; PR 3 the scout's read of their own wounds; PR 4 (optional) colour on the health figure. Before it, `healRested` restored **full** health to everyone not in the tower whenever any sortie came back, and with one party a wound never mended |
 
 **The chronicle comes before 6c-3** *(seen 2026-11-18, decided 2026-12-14, built 2026-12-16)*. A step
 used to print as it went, which was harmless while a sortie resolved whole on return. Once `catchUp`
@@ -740,8 +742,9 @@ the fallen until then.
   death halfway through a floor opens no free summoning (`main.cpp`'s free places and the
   `Generator`'s hooks are left as they were).
 - `returnSortie` applies everything once -- essence, graves in the order they fell, the dead off the
-  roster, the survivors as they came down, the record -- and only then tells it. One camp tick and
-  one rest per sortie back, never per step.
+  roster, the survivors as they came down, the record -- and only then tells it. One camp tick per
+  sortie back, never per step. *Rest was one per sortie back too, until 6c-4: it is now a function of
+  the game clock alone, see* 6c-4 decided.
 - The save writes `essence` in `[sortie]`, then a `[climber]` per member alive and a `[fallen]` per
   member dead. The version is not raised: no reader checks it (it was raised to 2 with the end
   marker, 2026-12-18, below). An older save loads as it was if
@@ -780,7 +783,9 @@ Built before 6c-3, from the same debate (2026-12-18): saving at the end of every
 fails told and the game going on (#18). And what 6c-3 and 6c-4 have to keep: the steps are
 played on `state.sorties`; a finished sortie never advances again; many calls to `catchUp` give what
 one does; the estimate and a scout's report are stored when the party leaves; the clock wound forward
-is handled; rest starts when the party is back, not when the player opens the game.
+is handled; rest starts when the party is back, not when the player opens the game. *Reworded by
+6c-4:* **rest is a function of the game clock alone -- never of the returns, nor the steps, nor the
+calls to `catchUp`, nor when the game is opened.** One camp tick per sortie back stays.
 
 **Also in 6c-3** *(decided by Girquell, 2026-12-18)*:
 - **An end marker in the save**, so that `loadGame` refuses a save that stops between two blocks, or
@@ -985,6 +990,51 @@ case loads and comes home the same); `app/tests/calendar.cpp` the three refusals
 purpose, and exactly as written down before it ran: in the 12 cases of its grid taken with nobody
 left, the essence on the result line and in the state goes down by what the floor paid, and the new
 line follows the result; nothing else moves (g++ and clang++).
+
+**6c-4 decided** *(team debate 2026-12-20, accepted by Girquell the same day)*. The debate found that
+rest went with the returns, not with time: `catchUp` healed everyone at home in full each time a sortie
+came back, leaving out the party just down, so with one party a wound never mended, and with two it
+mended whole the second the other was back. What was decided:
+
+- **Rest goes with the game clock, and is continuous:** everyone at home -- the bench, parties not
+  sent, scouts, and the camp, trainers and trainees alike -- mends **5 HP an hour of game time**
+  (`REST_MINUTES_PER_HP = 12`, in `Incursion.h`), in absolute HP: damage is absolute, so how long a
+  wound takes says how bad it was. Plan B for the playtest is 15 (4 HP an hour). Permanent injuries,
+  STR, CON and the maximum never move resting.
+- **On one grid for everybody, with no rng:** between game seconds a and b a unit mends `b/720 - a/720`,
+  never above its maximum, so resting to b and then to c gives what resting to c gives. One number of
+  state, `GameState::rested`: every unit at home has the health it had at that second.
+- **From when, and who not:** those who come back rest from `returnAt`, whenever the call that hears of
+  it comes; nobody rests on the way up, on the floor or on the way down.
+- **`catchUp`:** the clock; phase 1 as it was; then, for each return in the order `(returnAt, number)`,
+  rest up to `returnAt` while the sortie is still in `state.sorties` (so its party is left out), then
+  `returnSortie` and the camp's tick -- a knock near the maximum does not commute with the cap -- and
+  last, always, rest up to the clock. `healRested` is gone.
+- **A party leaves with the health the dialogue printed:** `launchSortie` rests nobody and stays `const
+  Roster &`; what they lose is the time spent at the door. Sending a party or a scout from the tower
+  starts with `catchUpAndSave`, so that is the dialogue and not however long the prompt was open.
+- **Save version 5:** `rested` after `clock`. Refused: a version 5 save without it; an older one with it;
+  rested below 0, after the clock, or after an event still pending (a call owed, `nextCallAt`, or a
+  return, `returnAt`; at it is allowed). An older save gets the nearest event still pending, no later
+  than the clock -- never rest the game did not count, and never past an event (QA's correction in the
+  debate; the earliest departure would give hours away). Girquell's own game (version 1, a sortie on its
+  way up) loads with rested at its clock. In every version a `[unit]` or `[climber]` with hp below 1 or
+  above its maxHp is refused: the game never wrote one, and above the maximum the cap of rest would take
+  health away without a word.
+- **The guard:** at parity, the median time until a returning party's worst wounded is whole, over the
+  time the sortie took, has to be 2 or more (`step_counts`, with `mendsAt`). 2.39 at 12 minutes an HP on
+  its grid; the debate's three grids gave 2.24 to 2.9.
+
+**6c-4 PR 1 built** *(2026-12-20)*. The mechanic and save version 5; no text changes. What happens on a
+floor is unchanged (equivalence IDENTICAL against `6b6c6e6`: `resolveSortie` rests nobody), and so are
+`step_counts`' figures. `app/tests/rest.cpp` checks the rule and fails on `6b6c6e6`; `calendar`'s jump
+now carries the wounded, the camp's knocks and its levels, and six hours on, with nobody whole yet, one
+jump leaves the same roster as minute by minute and as a save and a load every seven minutes;
+`save_roundtrip` covers version 5, each refusal and saves of versions 1 to 4 with a sortie out (one of
+them Girquell's game, copied by hand); `menu_save` checks rest to the exact HP, and that sending a party
+or a scout starts with a catchUp. **Until PR 2 is merged, one line lies:** a knock at the camp says
+"takes a hard knock at the drills, but shakes it off" and the unit no longer mends at once. PR 2 goes in
+right after, before any playtest.
 
 ### 2e — Personalities, and the closing measurement
 

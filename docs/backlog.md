@@ -13,8 +13,22 @@ the commit; when one grows into design, it moves to the [roadmap](roadmap.md).
   player typed, so every diagnosis is by elimination. **Prerequisite of the playtest** (roadmap §8).
 - **The comment in `Sortie.h` describes code that does not exist** -- replay on copies, commit at
   the end. The code plays on the real units. Rewritten as part of 2d-6 (roadmap).
-- **Rest is instant.** `healRested` restores full health to everyone not in the tower whenever any
-  sortie returns. This is 2d-6's "recovery slower than a sortie", not built yet.
+- ~~**Rest is instant.** `healRested` restores full health to everyone not in the tower whenever any
+  sortie returns. This is 2d-6's "recovery slower than a sortie", not built yet.~~ -- fixed in
+  `13ecb36` (6c-4, PR 1): rest goes with the game clock, 5 HP an hour of game time for everyone at
+  home, from the moment a party is back, never in the tower (`restUntil`, `GameState::rested`, save
+  version 5). It was worse than instant: with one party a wound never mended at all. Checked by
+  `app/tests/rest.cpp`.
+- **The camp may become a ward** (6c-4, debate 2026-12-20). Everyone at home rests at the same rate,
+  the camp included, so a wounded unit put in the camp mends and gains experience at once: resting has
+  no cost there. Parked on purpose: the camp's places cost essence, trainees take knocks (2 % a tick)
+  and it needs trainers, and its economy is condition 1's business (roadmap, *Two conditions*), which
+  also has to look at the camp ticking on every return of another party. Measure it there or in the
+  playtest; half speed at the camp would cost no new field in the save.
+- **Re-measure what being late says once parties go up wounded** (6c-4). Rule A counts as wounded
+  anyone below their maximum, including those who left that way, and with slow rest more parties will.
+  P(late | alive) and `step_counts`' grid (which sends parties up whole, but for one in four already
+  hurt) are to be measured again with a realistic share of wounded sorties, in 2d-7 or the playtest.
 - **A freed captive never joins the roster.** Decided on 2026-09-02; a cleared Rescue pays like any
   other floor.
 - **The bot and `bench.py` are not in the repository.** Every measurement in this file came from
@@ -63,7 +77,10 @@ Findings from the author's own sessions; they define the Phase 0.5 iteration:
    zero. The hypothesis had a hidden precondition: scarcity.
 2. **The heal-retreat-reenter exploit.** Full rest-heal + free re-entry at the record floor
    means the optimal play is: climb one floor, retreat if wounded, re-enter healed at the same
-   floor. Retreating has no price, so push-your-luck has no teeth.
+   floor. Retreating has no price, so push-your-luck has no teeth. *Weighs again with 6c-4
+   (2026-12-20): rest is no longer instant -- a wound of 38 HP, the median, takes about 8 hours of
+   game time -- so retreating wounded and going back in the next day is no longer free, and whether
+   that is the price it should have is for the playtest to say.*
 3. **Risk is illegible.** The climb decision is a coin flip because the player can't estimate
    the next floor's danger.
 
