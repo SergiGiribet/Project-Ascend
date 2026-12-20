@@ -18,12 +18,15 @@
 //   5. jump      -- the same two sorties played minute by minute, with a save and a load every seven
 //                   minutes, or in one jump of a year, print the same and leave the same roster -- but
 //                   for the line the jump starts with, as both come back in the run's first call
-//                   (6c-3c): "While you were away, 2 sorties came to an end."
+//                   (6c-3c): "While you were away, 2 sorties came to an end." With rest (6c-4): one goes
+//                   up wounded and comes back so, one waits at home wounded, and the camp's trainees
+//                   level up and take a knock on the returns; six hours on, with nobody whole yet, one
+//                   jump leaves the same roster as minute by minute and as the saves and loads.
 //   6. known     -- knownObjective: the floor's own objective if it has been climbed, the scout's
 //                   claim if one came back having seen it, and nothing otherwise. The estimate is
 //                   2 * 30 + 30 * the typical steps: Hold and Rescue their rounds, Slay 3, Retrieve 2,
 //                   nothing known 4. launchSortie stores what was known, not what the floor is.
-//   7. save      -- version 4: played and result are kept, and a sortie continues as if never saved.
+//   7. save      -- version 4 (5 since 6c-4): played and result are kept, and a sortie continues as if never saved.
 //                   A version 4 save refuses a sortie without played or result, with an unknown result,
 //                   with an estimate of 0, or with a count that does not fit its mission (a Hold's
 //                   round, a Retrieve's passes), or carrying essence on a floor not taken -- going,
@@ -199,6 +202,15 @@ struct World
     }
 };
 
+// The save without its rested line, which nothing before version 5 wrote (6c-4).
+static std::string withoutRested(std::string text)
+{
+    const size_t at = text.find("\nrested ");
+    if (at == std::string::npos)
+        throw std::logic_error("not in the save: rested");
+    return text.erase(at, text.find('\n', at + 1) - at);
+}
+
 // What loading `text` gives: "loaded" or the error.
 static std::string outcomeOf(const std::string &text, GameState *into = nullptr)
 {
@@ -373,11 +385,45 @@ static void order()
     check(w.state.sorties.empty(), "order: a year on, somebody is still out");
 }
 
+// The seed of home's rng in the jump: the first whose two camp ticks knock a trainee at least once
+// (2 % a trainee a tick). If the game draws differently one day, the jump says the knock is gone
+// rather than passing without it: find the new first seed and put it here.
+static const unsigned int JUMP_SEED = 8;
+
+// Rest in the jump (6c-4): Anselm goes up wounded, so he comes back so; Hazel waits at home wounded;
+// and Dagny, a trainer of level 10, has five trainees who level up on every tick (+10 to health and to
+// its maximum) and may take a knock there. What rest does with all of them must not depend on how often
+// the game looks either.
+static void woundAndTrain(World &w)
+{
+    w.rng.seed(JUMP_SEED);
+    w.roster.findUnitById(1).setStats(Stats(200, 500, 500, 500));
+    Unit hazel(3);
+    hazel.setName("Hazel");
+    hazel.setStats(Stats(300, 500, 10, 10));
+    w.roster.addUnit(hazel);
+    Unit dagny(4);
+    dagny.setName("Dagny");
+    dagny.setLevel(10);
+    w.roster.addUnit(dagny);
+    w.postings.addTrainer(4, w.roster);
+    const char *trainees[] = {"Edric", "Fenna", "Gale", "Hob", "Ida"};
+    for (int i = 0; i < 5; ++i)
+    {
+        Unit t(5 + i);
+        t.setName(trainees[i]);
+        w.roster.addUnit(t);
+        w.postings.assignTrainee(4, 5 + i, w.roster);
+    }
+    w.state.nextUnitId = 10;
+}
+
 static void jump()
 {
-    World minute(6, 2), cut(6, 2), year(6, 2);
-    for (World *w : {&minute, &cut, &year})
+    World minute(6, 2), cut(6, 2), six(6, 2), year(6, 2);
+    for (World *w : {&minute, &cut, &six, &year})
     {
+        woundAndTrain(*w);
         w->send(1000, 0, 1);
         w->send(1000, 1, 2);
     }
@@ -388,6 +434,16 @@ static void jump()
         if (m % 7 == 0)
             cut.reload("cut.txt");
     }
+    // Six hours on, both back, and nobody whole yet: what rest has done is in the roster.
+    six.outAfter(1000 + 6 * 60 * MIN);
+    check(six.state.sorties.empty(), "jump: somebody is still out six hours on");
+    check(six.printed.find("takes a hard knock") != std::string::npos && six.printed.find("reaches level") != std::string::npos,
+          "jump: the camp's ticks do not knock a trainee and raise a level, so the case proves nothing (JUMP_SEED)");
+    check(six.roster.findUnitById(1).getStats().getHealth() < 500 && six.roster.findUnitById(3).getStats().getHealth() < 500,
+          "jump: Anselm or Hazel is whole six hours on, so rest is not what the roster shows");
+    check(minute.roll() == six.roll() && cut.roll() == six.roll(),
+          "jump: six hours on, the roster is not the same: " + minute.roll() + " | " + cut.roll() + " | " + six.roll());
+
     const long long later = 1000 + 365LL * 24 * 3600;
     minute.outAfter(later);
     cut.outAfter(later);
@@ -466,7 +522,7 @@ static void save()
     w.send(1000);
     w.outAfter(1000 + 60 * MIN);
     const std::string onFloor = w.saveText("on_floor.txt");
-    check(onFloor.rfind("version 4\n", 0) == 0, "save: not written as version 4");
+    check(onFloor.rfind("version 5\n", 0) == 0, "save: not written as version 5");
     check(onFloor.find("\nplayed 2\nresult ongoing\n") != std::string::npos,
           "save: the sortie does not say played 2 and result ongoing");
 
@@ -549,10 +605,10 @@ static void save()
             "essence on a sortie that has not entered");
 
     // Older: one on its floor refuses, one at the door loads going.
-    std::string old = replaceFirst(replaceFirst(onFloor, "version 4\n", "version 3\n"), "played 2\n", "");
+    std::string old = replaceFirst(replaceFirst(withoutRested(onFloor), "version 5\n", "version 3\n"), "played 2\n", "");
     old = replaceFirst(old, "result ongoing\n", "");
     refused(old, "on its floor", "a version 3 save with a sortie on its floor");
-    std::string oldDoor = replaceFirst(replaceFirst(atDoor, "version 4\n", "version 3\n"), "played 0\n", "");
+    std::string oldDoor = replaceFirst(replaceFirst(withoutRested(atDoor), "version 5\n", "version 3\n"), "played 0\n", "");
     oldDoor = replaceFirst(oldDoor, "result ongoing\n", "");
     GameState fromOld;
     check(outcomeOf(oldDoor, &fromOld) == "loaded" && fromOld.sorties.size() == 1

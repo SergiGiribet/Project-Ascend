@@ -404,12 +404,14 @@ static void migrateOne(int version, long long departed)
     check(l.state.sorties.size() == 1 && l.state.sorties[0].leftAt == departed,
           name + ": the sortie does not keep its departure");
 
-    // Saved again: version 3, the clock it was given, scale 1.
+    // Saved again: version 5, the clock it was given, rest counted to it (6c-4: the sortie's first
+    // call is half an hour after it left, after the clock), scale 1.
     saveGame(DIR + "migrated.txt", l.state, l.roster, l.barracks, l.camp);
     const std::string again = readAll(DIR + "migrated.txt");
-    check(again.rfind("version 4\n", 0) == 0, name + ": saved again, it is not version 4");
-    check(again.find("\nclock " + std::to_string(seen) + "\nscale 1\n") != std::string::npos,
-          name + ": saved again, it does not say clock " + std::to_string(seen) + " and scale 1");
+    check(again.rfind("version 5\n", 0) == 0, name + ": saved again, it is not version 5");
+    check(again.find("\nclock " + std::to_string(seen) + "\nrested " + std::to_string(seen) + "\nscale 1\n")
+              != std::string::npos,
+          name + ": saved again, it does not say clock " + std::to_string(seen) + ", rested at it, and scale 1");
 
     // Back by the calendar from the same departure: departed + the sortie's length.
     World w;

@@ -186,7 +186,12 @@ static void sevenAndEight(int strength, const std::vector<Encounter> &encounters
         if (state.sorties.size() != 1)
             ++early;
         else
+        {
             state.sorties.at(0).leftAt = 0;
+            // And rest back with it: nothing at home rests past an event still pending (6c-4), and 7's
+            // return has just been moved to before the clock.
+            state.rested = 0;
+        }
         const std::string second = listen("", [&] {
             catchUp(world.postings, world.roster, state, encounters, injuries, rng, nowSeconds);
         });
