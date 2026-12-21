@@ -68,11 +68,15 @@ canonical formats below.
   <Name> (<race>*)  [ID <id>]
   Level <n>  |  XP <xp>
   HP <hp>/<max>  |  STR <s>  |  CON <c>
+  Wounds: should mend <when>  <- only if below its maximum and at home
   Traits: <trait>, <trait>
   Story:  <backstory>
   Hook:   <hook>              <- only if it has one
 ----------------------------------------
 ```
+`<when>` is the waiting list's (below), counted from the clock to `mendsAt` in this run's real minutes:
+`Wounds: should mend in about 6 hours`. In the tower nobody mends and the card is as they left, so
+there is no Wounds line there, wounded or not (6c-4).
 
 **Tombstone** (Necropolis; a scout goes up without a sortie, so their grave has no number):
 ```
@@ -121,7 +125,7 @@ place, and if the floor was taken, a line under the result says why the essence 
 
 === Floor taken ===                           <- or === Floor held them ===
 Tower record: floor <y>  |  Essence: <e>
-They come back down still carrying their wounds. Only rest away from the tower will mend them.
+They come back down still carrying their wounds. Only rest away from the tower will mend them.   <- only if one of them is below their maximum
 <the party, using the unit line format>
 ```
 With nobody left alive, the last two lines are instead:
@@ -144,7 +148,7 @@ tick that has something to tell is printed, under its heading, and a quiet one p
 
 === Meanwhile, at the training camp ===
   <Name> reaches level <n> under <Trainer>'s drills.
-  <Name> takes a hard knock at the drills, but shakes it off.
+  <Name> takes a hard knock at the drills and keeps at it.
   <Name> is maimed in a training accident -- now <injury>.
 ```
 
@@ -157,13 +161,19 @@ While you were away, <N> sorties came to an end.
 === Sortie <n>: <party>, floor <floor> ===
 ```
 
-**Setting out** (`launchSortie`: after what is known of the floor, the party's own reckoning, then
-the question; the same time words as the waiting list, from the estimate the sortie keeps):
+**Setting out** (`launchSortie`: after what is known of the floor, who in the party is still mending,
+then the party's own reckoning, then the question; the same time words as the waiting list, from the
+estimate the sortie keeps):
 ```
+Beatrice and Hazel are still mending. Left to rest, they would be mended in about 9 hours.
 They reckon on being back in about 3 hours.
 Send them in? [1] Yes  [2] Hold back
 <Party> sets out. Sortie <n>.
 ```
+The mending line names the party's wounded in party order (`A`, `A and B`, `A, B and C`; `<Name> is
+still mending.` for one) with the time of the slowest, `mendsAt` from the clock; with nobody wounded
+it is not printed. It tells, it never asks: sending them wounded is the player's choice, and the
+question stays the same (6c-4).
 
 **The waiting list** (`printSorties`, before every menu; one line per sortie out, under one blank
 line; what follows the floor is `waitLineOf`, and it reads only the estimate, the departure, the
@@ -210,11 +220,16 @@ em dash. Close with a question or a line that lingers.
   - `The tower claims them all. No one returns.` (wipe)
   - `The team descends with their spoils and their lives.` (voluntary retreat)
   - `They come back down still carrying their wounds. Only rest away from the tower will mend them.`
-    (end of an incursion, only if anyone remains. Replaced `The survivors rest and tend their
-    wounds.` on 2026-08-18, when healing stopped being free: the climbers keep their wounds and
-    only the bench and the camp recover -- the old line had become a lie under §1.4)
+    (end of an incursion, only if anyone remains **and one of them is below their maximum**. Replaced
+    `The survivors rest and tend their wounds.` on 2026-08-18, when healing stopped being free: the
+    climbers keep their wounds and only the bench and the camp recover -- the old line had become a
+    lie under §1.4. Since 6c-4 it is not printed for a party back whole: it came out on every return,
+    41 % of them with nobody wounded)
   - `The summoning circle glows...` (summoning)
   - `The tower will be waiting. Goodbye!` (exit)
+- **Rest has one verb: *mend*.** `should mend`, `still mending`, `would be mended` -- never heal,
+  recover or rest up for the same thing, so the player learns one word (6c-4). The time is in the
+  waiting list's words. The lists (roster, parties) do not change for it: the HP figure is there.
 - **Trait list separator**: `, ` in cards and lists; ` and ` on tombstones (reads more solemn).
   Always with the `first` pattern (separator before every element except the first).
 
