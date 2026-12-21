@@ -340,7 +340,7 @@ static bool campLine(const std::string &line)
 {
     return (line.find(" under ") != std::string::npos && line.find("'s drills.") != std::string::npos)
            || line.find(" is maimed in a training accident -- now ") != std::string::npos
-           || line.find(" takes a hard knock at the drills, but shakes it off.") != std::string::npos;
+           || line.find(" takes a hard knock at the drills and keeps at it.") != std::string::npos;
 }
 
 // 6. Corvin trains Dalla. Dalla starts 1 XP short of level 2 (the first tick levels her up, the
