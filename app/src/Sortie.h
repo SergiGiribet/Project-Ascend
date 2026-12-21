@@ -44,8 +44,9 @@ struct Fallen {
 // it was at that moment. Home sees none of it: the units stay on the roster as they left, the dead
 // among them, and are counted as they always were. returnSortie brings all of it home at once.
 // What must still hold is that nothing at home reaches in either -- the party cannot be changed while
-// it is away, and Roster::healRested is handed awayUnitIds so that resting does not touch the units
-// whose state is the sortie's.
+// it is away, and rest (restUntil) leaves out awayUnitIds, so that it does not touch the units whose
+// state is the sortie's: nobody rests in the tower, neither the copies nor the units at home as they
+// left. They rest from the moment they are back, returnAt, whenever home hears of it (6c-4).
 //
 // The save tells what has already happened up there, and in plain words: the chronicle is in it. It
 // does not tell how a floor still in progress ends: the rolls to come have not been made, and the

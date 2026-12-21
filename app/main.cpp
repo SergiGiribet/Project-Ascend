@@ -548,6 +548,10 @@ int main()
                     {
                     case 1:
                     {
+                        // The party leaves with the health the dialogue prints, which is the health
+                        // at the last catchUp (6c-4): brought up to now here, so that what they lose
+                        // is the dialogue and not however long the tower's prompt was left open.
+                        catchUpAndSave(postings, roster, state, encounters, injuries, rng, saveWarning);
                         int partyIndex = pickParty(postings.barracks(), roster, state);
                         if (partyIndex < 0)
                             break;
@@ -563,6 +567,10 @@ int main()
                     }
                     case 2:
                     {
+                        // As for a party: the scout's wound lands at the last catchUp, so that is
+                        // brought up to now first, or the time the prompt was open would be rested
+                        // on top of the wound at the next one.
+                        catchUpAndSave(postings, roster, state, encounters, injuries, rng, saveWarning);
                         std::cout << std::endl;
                         std::cout << "Who goes up to look? (unit id)" << std::endl;
                         roster.printRoster(postings.barracks().memberTags(), postings.camp().trainerIds(), postings.camp().traineeIds(),

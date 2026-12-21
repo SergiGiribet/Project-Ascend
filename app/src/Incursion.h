@@ -56,6 +56,30 @@ void runScoutMission(int scoutId, Postings &postings, Roster &roster, GameState 
 constexpr int MARCH_MINUTES = 30;
 constexpr int STEP_MINUTES = 30;
 
+// Rest (6c-4, Girquell, 2026-12-20): everyone away from the tower mends 1 HP every
+// REST_MINUTES_PER_HP game minutes -- 5 HP an hour -- in absolute HP, the same for everyone. Damage is
+// absolute, so the time a wound takes to mend says how bad it was. On one grid for all, with no rng:
+// between game seconds a and b a unit mends b/P - a/P, P = 60 * REST_MINUTES_PER_HP, so resting to b
+// and then to c gives what resting to c gives, whatever the number of calls. The playtest's plan B is
+// 15 (4 HP an hour).
+constexpr int REST_MINUTES_PER_HP = 12;
+
+long long mendsAt(const Unit &unit, long long rested);
+// Pre: `rested` is GameState::rested (or any game second on the grid's terms), and the unit is at
+//      home: never ask it of a unit in the tower, which does not rest.
+// Post: The game second at which the unit is whole if it rests from `rested` on and nothing else
+//       happens to it: (rested / P + (max - health)) * P. A second before it, it is not whole yet;
+//       at it, it is. For a unit already whole it is no later than `rested`. Pure: it reads only
+//       the unit and the number.
+
+void restUntil(Roster &roster, GameState &state, const Barracks &barracks, long long t);
+// Pre: Every sortie in state.sorties names a party that still exists. t >= state.rested (throws
+//      std::logic_error otherwise, and nothing changes).
+// Post: Every unit at home -- every unit on the roster but awayUnitIds -- mends what the grid gives
+//       from state.rested to t (Roster::mend: never above its maximum, and nothing else moves), and
+//       state.rested becomes t. A unit in the tower does not: its health is its sortie's until the
+//       party is back. Draws nothing from any rng. catchUp is the only caller in the game.
+
 int sortieMinutes(int floor);
 // Pre: floor >= 1.
 // Post: The 6a formula, in game minutes: 15 minutes a floor each way, plus a flat hour on the floor.
@@ -77,6 +101,12 @@ int estimateMinutes(const std::optional<Objective> &known);
 // Post: How long a sortie is expected to take, in game minutes, from what is known of the floor: the
 //       march up and down plus STEP_MINUTES for each step it typically takes -- a Hold or a Rescue its
 //       rounds, a Slay 3, a Retrieve 2, and 4 when nothing is known. Calibrated by tests/step_counts.
+
+long long nextCallAt(const Sortie &sortie);
+// Pre: None.
+// Post: When the next call of advanceSortie is owed, in game seconds: entering (call 0) at leftAt +
+//       MARCH_MINUTES, and each call after it STEP_MINUTES after the one before. Means nothing once
+//       the sortie is over. loadGame reads it to check where rest was counted to.
 
 long long returnAt(const Sortie &sortie);
 // Pre: sortie.result is not Ongoing: the floor is over (throws std::logic_error otherwise).
@@ -138,6 +168,11 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
 //       party goes up with what was known as they left, whatever is learned at home after.
 //       The moment they leave is the game clock's, advanced (advanceClock) to realNow() as the player
 //       says yes, and not before: the dialogue can take as long as the player likes.
+//       It does not rest anyone (6c-4): the party leaves with the health the dialogue printed, the one
+//       it had at state.rested, which it does not move. What they lose is the rest from the last
+//       catchUp to the yes, the time spent at the door; main calls catchUpAndSave right before the
+//       party is picked, so that is the dialogue and no more. Home rests that time at the next
+//       catchUp; the party, in state.sorties from now on, does not.
 
 StepResult advanceSortie(Sortie &sortie, const Team &team, const Roster &roster, const GameState &state,
                          const std::vector<Encounter> &encounters, const std::vector<Injury> &injuries);
@@ -212,8 +247,15 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 //       until it is over or the next one is not owed yet; that prints nothing. Then every sortie that
 //       is over and whose returnAt has come is taken out of state.sorties and brought home
 //       (returnSortie) -- printing everything that happened up there, in one go, because nobody was
-//       watching. Each one that comes back gets one tick of the camp and one rest
-//       of its own, right after it: once per sortie back, never per step and never per call. If the
+//       watching. Right before each one comes back, home rests up to the moment it is back
+//       (restUntil(returnAt)), while it is still in state.sorties and so left out; then it is taken
+//       out, brought home, and the camp gets one tick, right after it: once per sortie back, never
+//       per step and never per call. The order is the point: a knock at the camp and the maximum do
+//       not commute, so the tick lands between the rest before the return and the rest after it.
+//       Last, always, whether anyone came back or not, home rests up to the game clock
+//       (restUntil(state.clock)), and state.rested is the clock. So rest is a function of the game
+//       clock alone: those back rest from returnAt, whenever the call that hears of it comes, nobody
+//       rests in the tower, and many calls give what one gives. If the
 //       tick has anything to tell, it is told right after that return, under its own heading: a
 //       blank line, "=== Meanwhile, at the training camp ===", and the camp's lines two spaces in.
 //       A tick with nothing to tell prints nothing, heading included.
@@ -224,9 +266,9 @@ void catchUp(Postings &postings, Roster &roster, GameState &state,
 //       the game clock alone.
 //       When several are back at once they come home in the order of returnAt, not the order they
 //       left; back at the same moment, the lower number goes first. Each one leaves
-//       state.sorties only as its turn comes, so the rest that resting heals never includes a unit
-//       still up there -- whether its sortie is due later or was due in this same call and is
-//       waiting for its turn.
+//       state.sorties only as its turn comes, so rest never reaches a unit still up there --
+//       whether its sortie is due later or was due in this same call and is waiting for its turn.
+//       The camp's tick and nothing else draws on `rng`: rest draws nothing.
 //       A system clock that has been wound BACK does not move time at all (advanceClock).
 //       Called on every redraw of the main menu and of the tower submenu, so it must be cheap and
 //       must be safe to call when nothing is due -- which is nearly always.
@@ -284,8 +326,8 @@ std::vector<int> awayUnitIds(const GameState &state, const Barracks &barracks);
 // Post: Returns the ids of every unit inside the tower right now -- the members of each party that
 //       has a sortie in state.sorties, in sortie order, the fallen among them until the party is
 //       back -- and an empty vector when nobody is out. This is who must not be touched at home:
-//       catchUp hands it to Roster::healRested so that resting never reaches a unit whose state
-//       belongs to a sortie that is not back yet.
+//       restUntil leaves it out, so that rest never reaches a unit whose state belongs to a sortie
+//       that is not back yet.
 
 void disbandParty(Postings &postings, GameState &state, int index);
 // Pre: 0 <= index < postings.barracks().count() (throws std::out_of_range otherwise), and that

@@ -26,7 +26,8 @@
 // after the copy, and does not count:
 //   1. party -- 4 (the tower), 1 (send a party), 1 (Party 1), 1 (send them in): the sortie is in it.
 //   2. scout   -- 4, 2 (send a scout), 3 (Corvin, 5 HP), 1 (yes): no scout under 10 HP comes back,
-//                 the wound alone kills them, so Corvin is off the roster and in the Necropolis.
+//                 the wound alone kills them, so Corvin is off the roster and in the Necropolis. The
+//                 start save is seen a moment before, so that rest does not mend him first (6c-4).
 //   3. form    -- 2 (the parties), 4 (form a party), Vanguard: the save has a second party, Vanguard.
 //   4. slot    -- 3 (the camp), 5 (buy a slot), 1 (yes): 300 essence less 250, and 2 slots.
 //   5. trainee -- 3, 2 (assign trainees), 4 (Dagny, the trainer), 5 (Edric): Edric is under Dagny. The
@@ -48,7 +49,9 @@
 //                 sortie is due the moment the game opens. No key at all: the window is closed at the
 //                 main menu's first prompt. catchUp has already brought them back, ticked the camp
 //                 and rested the bench, and the save on disk must already hold it -- the sortie gone,
-//                 Edric's experience, Corvin rested. The return plays out the same from its seed
+//                 Edric's experience, Corvin rested: exactly 5 plus what the game clock gives from 0
+//                 to the save's rested, at 1 HP every 12 game minutes (6c-4), and rested at the
+//                 clock. The return plays out the same from its seed
 //                 whenever it is played, but the camp's tick draws on the session's rng: closing
 //                 before the save would let the player roll the camp again (decided by Girquell,
 //                 2026-12-18: save right after catchUp).
@@ -74,7 +77,19 @@
 //                 save comes right after that catchUp, as at the main menu. The test waits for the
 //                 real clock, about two seconds; the length of a floor 1 sortie is written here
 //                 (towerDueAt), and if it changes the scenario says the party was back too soon or
-//                 never, rather than passing.
+//                 never, rather than passing. Corvin is rested exactly as in 9: at this clock, a few
+//                 hours, 5 plus 17 -- no longer whole as he was before rest went with the clock.
+//  14. mend    -- the start save at scale 1000 with Anselm, in Party 1, at 40/100. 4 (the tower), and
+//                 while the tower asks for a key three real seconds go by, three thousand game seconds;
+//                 then 1 (send a party), 1 (Party 1), and the window closed at "Send them in?". A party
+//                 leaves with the health the dialogue prints, the health at the last catchUp (6c-4),
+//                 so sending one starts with a catchUp and a save (QA, debate 6c-4): the save on disk
+//                 must already have rest counted to past those three seconds, and Anselm at 40 plus
+//                 what they give, as the dialogue printed him. Without it the party would leave with
+//                 the health of whenever the tower's prompt was opened.
+//  15. looked  -- the same, with 2 (send a scout), 3 (Corvin), and the window closed at "Send them up
+//                 to floor 1?": sending a scout starts with a catchUp and a save too, so the wound lands
+//                 on the health of now and not of when the prompt was opened.
 // Every scenario also checks that the keys did what they were meant to, and all but 6 that the main menu
 // was shown only once: the save cannot have come from leaving the submenu.
 //
@@ -365,9 +380,22 @@ static void party()
                                                + std::to_string(saved.state.incursionCount) + ", not 1");
 }
 
+// The start save, last seen now rather than long ago: at scale 1 the few seconds before the scout is
+// sent mend nothing, and Corvin goes up at 5 HP. Seen long ago, rest would have made him whole (6c-4).
+static void writeSeenNow()
+{
+    GameState state;
+    Roster roster;
+    Barracks barracks;
+    TrainingCamp camp;
+    loadGame("save.txt", state, roster, barracks, camp);
+    state.lastSeen = nowSeconds();
+    saveGame("save.txt", state, roster, barracks, camp);
+}
+
 static void scout()
 {
-    const std::string out = play({"4\n2\n3\n1\n"});
+    const std::string out = play({"4\n2\n3\n1\n"}, {}, writeSeenNow);
     endedIn(out, "scout", "=== The Tower ===", 2);
     check(count(out, "Corvin goes up to floor 1 and does not come back.") == 1, "scout: Corvin did not die");
 
@@ -538,6 +566,21 @@ static void dismiss()
           "dismiss: the save's slots or essence changed");
 }
 
+// Corvin, 5/100 and at home since game second 0 in the start save, as the save has him: 5 plus what
+// rest gives from 0 to where the save counted it, 1 HP every 12 game minutes, and rest counted to the
+// clock -- the save comes right after a catchUp.
+static void checkCorvinRested(const Loaded &saved, const std::string &scenario)
+{
+    const long long expected = std::min(100LL, 5 + saved.state.rested / (60LL * REST_MINUTES_PER_HP));
+    check(saved.state.rested == saved.state.clock,
+          scenario + ": the save does not have rest counted to its clock: rested " + std::to_string(saved.state.rested)
+              + ", clock " + std::to_string(saved.state.clock));
+    check(saved.roster.contains(3) && saved.roster.findUnitById(3).getStats().getHealth() == expected,
+          scenario + ": the save does not have Corvin rested to " + std::to_string(expected) + ": "
+              + (saved.roster.contains(3) ? std::to_string(saved.roster.findUnitById(3).getStats().getHealth())
+                                          : std::string("not on the roster")));
+}
+
 // The start save, and on top of it: Edric a trainee under Dagny, and Party 1 (Anselm and Brannoc) sent
 // up floor 1 at second 0 of the game clock, so it is long due; nothing seen since second 1.
 static void writeDue()
@@ -572,8 +615,7 @@ static void due()
     check(saved.state.sorties.empty(), "due: the save still has the sortie out");
     const Unit &edric = saved.roster.findUnitById(5);
     check(edric.getLevel() > 1 || edric.getExperience() > 0, "due: the save does not have the camp's tick");
-    check(saved.roster.contains(3) && saved.roster.findUnitById(3).getStats().getHealth() == 100,
-          "due: the save does not have Corvin rested");
+    checkCorvinRested(saved, "due");
 }
 
 static void odds()
@@ -696,8 +738,71 @@ static void tower()
     check(saved.state.sorties.empty(), "tower: the save still has the sortie out");
     const Unit &edric = saved.roster.findUnitById(5);
     check(edric.getLevel() > 1 || edric.getExperience() > 0, "tower: the save does not have the camp's tick");
-    check(saved.roster.contains(3) && saved.roster.findUnitById(3).getStats().getHealth() == 100,
-          "tower: the save does not have Corvin rested");
+    checkCorvinRested(saved, "tower");
+}
+
+// When the save written by writeMend was written, in real seconds.
+static long long mendWrittenAt = 0;
+
+// The start save at scale 1000, seen now, and Anselm (Party 1) at 40/100.
+static void writeMend()
+{
+    GameState state;
+    Roster roster;
+    Barracks barracks;
+    TrainingCamp camp;
+    loadGame("save.txt", state, roster, barracks, camp);
+    roster.findUnitById(1).setStats(Stats(40, 100, 10, 10));
+    state.scale = 1000;
+    mendWrittenAt = nowSeconds();
+    state.lastSeen = mendWrittenAt;
+    saveGame("save.txt", state, roster, barracks, camp);
+}
+
+// Three real seconds past the save, three thousand game seconds: four HP and more.
+static void waitThreeSeconds()
+{
+    while (nowSeconds() < mendWrittenAt + 3)
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+}
+
+static const long long REST_PERIOD = 60LL * REST_MINUTES_PER_HP;
+
+static void mend()
+{
+    const std::string out = play({"4\n", "1\n1\n"}, waitThreeSeconds, writeMend);
+    endedIn(out, "mend", "Send them in? [1] Yes  [2] Hold back", 1);
+
+    Loaded saved;
+    if (!loadClosed(saved, "mend"))
+        return;
+    check(saved.state.sorties.empty(), "mend: the save has the party out, so the question was answered");
+    check(saved.state.rested >= 3000,
+          "mend: the save has rest counted to " + std::to_string(saved.state.rested)
+              + ", not past the three seconds spent at the tower's prompt");
+    const long long anselm = std::min(100LL, 40 + saved.state.rested / REST_PERIOD);
+    check(saved.roster.findUnitById(1).getStats().getHealth() == anselm,
+          "mend: the save has Anselm at " + std::to_string(saved.roster.findUnitById(1).getStats().getHealth())
+              + ", not " + std::to_string(anselm));
+    const std::string dialogue = out.substr(std::min(out.size(), out.rfind("Which party?")));
+    check(dialogue.find("HP " + std::to_string(anselm) + "/100") != std::string::npos,
+          "mend: the dialogue does not show Anselm at " + std::to_string(anselm) + "/100");
+}
+
+static void looked()
+{
+    const std::string out = play({"4\n", "2\n3\n"}, waitThreeSeconds, writeMend);
+    endedIn(out, "looked", "Send them up to floor 1? [1] Yes  [2] No", 1);
+
+    Loaded saved;
+    if (!loadClosed(saved, "looked"))
+        return;
+    check(saved.state.rested >= 3000,
+          "looked: the save has rest counted to " + std::to_string(saved.state.rested)
+              + ", not past the three seconds spent at the tower's prompt");
+    const long long corvin = std::min(100LL, 5 + saved.state.rested / REST_PERIOD);
+    check(saved.roster.contains(3) && saved.roster.findUnitById(3).getStats().getHealth() == corvin,
+          "looked: the save does not have Corvin at " + std::to_string(corvin));
 }
 
 int main()
@@ -734,6 +839,8 @@ int main()
     nobody();
     kept();
     tower();
+    mend();
+    looked();
 
     std::cout << (failures == 0 ? "PASS" : "FAIL") << std::endl;
     return failures == 0 ? 0 : 1;

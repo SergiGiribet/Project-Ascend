@@ -72,11 +72,16 @@ void Roster::removeUnitById(int id)
 }
 
 
-void Roster::healRested(const std::vector<int> &notRestingIds) {
-    for (Unit &u : units_) {
-        if (std::find(notRestingIds.begin(), notRestingIds.end(), u.getId()) == notRestingIds.end()) {
-            u.heal(u.getStats().getMaxHealth());
-        }
+void Roster::mend(long long amount, const std::vector<int> &notMendingIds)
+{
+    for (Unit &u : units_)
+    {
+        if (std::find(notMendingIds.begin(), notMendingIds.end(), u.getId()) != notMendingIds.end())
+            continue;
+        // Capped here, in long long: a year of rest is worth more HP than an int is sure to hold.
+        const Stats s = u.getStats();
+        const long long missing = std::max<long long>(0, s.getMaxHealth() - s.getHealth());
+        u.heal(static_cast<int>(std::min(amount, missing)));
     }
 }
 

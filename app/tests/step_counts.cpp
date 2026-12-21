@@ -13,9 +13,16 @@
 //     are late too. Rule A tells a wipe at the estimate plus 30 at the earliest, so every wipe is late;
 //     what keeps late from meaning dead is the living who are late as well.
 //
+//   - rest against the sortie (6c-4, "recovery slower than a sortie"): for each party that went up
+//     whole and came back with someone wounded, the time until the worst of them is whole again --
+//     mendsAt, the game's own, from the moment they are back -- over the time the sortie took. The
+//     guard is on the parity band (92 to 108 %), where floors are closest: the median has to be 2 or
+//     more. At 12 minutes an HP it was 2.24 on QA's grid in the debate; below about 11 it falls under.
+//
 // What it checks, and exits 1 on: every floor ends (no sortie plays more than MAX_CALLS calls); every
-// wipe is late, with either estimate; and the grid reaches wipes and late survivors at all. It never
-// writes a file. Run from a directory with resources/ in it, like the other tests.
+// wipe is late, with either estimate; the grid reaches wipes and late survivors at all; and rest at
+// parity takes, at the median, at least twice what the sortie took. It never writes a file. Run from a
+// directory with resources/ in it, like the other tests.
 #include "Incursion.h"
 #include "Generator.h"
 
@@ -73,6 +80,21 @@ static int percentile(std::vector<int> v, int p)
     return v.empty() ? 0 : v[std::min(v.size() - 1, v.size() * static_cast<size_t>(p) / 100)];
 }
 
+static double percentile(std::vector<double> v, int p)
+{
+    std::sort(v.begin(), v.end());
+    return v.empty() ? 0 : v[std::min(v.size() - 1, v.size() * static_cast<size_t>(p) / 100)];
+}
+
+static double median(std::vector<double> v)
+{
+    std::sort(v.begin(), v.end());
+    if (v.empty())
+        return 0;
+    const size_t n = v.size();
+    return n % 2 ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
+}
+
 int main()
 {
     const std::vector<Encounter> encounters = loadEncounters("resources/encounters.txt");
@@ -87,6 +109,7 @@ int main()
 
     std::map<ObjectiveType, Tally> tallies;
     Lateness known, unknown;
+    std::vector<double> restOverSortie;   // at parity, parties that went up whole and came back wounded
     int failures = 0, cases = 0;
     for (ObjectiveType type : types)
         for (int percent : percents)
@@ -147,6 +170,17 @@ int main()
                 tally.overTable.push_back(steps - (estimateMinutes(objective) - 2 * MARCH_MINUTES) / STEP_MINUTES);
 
                 const bool dead = sortie.climbers.empty();
+                // Rest against the sortie: the worst wounded of a party that went up whole, from the
+                // moment they are back (rest is counted to returnAt as they come home).
+                if (!dead && seed % 4 != 1 && percent >= 92 && percent <= 108)
+                {
+                    const long long back = returnAt(sortie);
+                    long long whole = back;
+                    for (const Unit &u : sortie.climbers)
+                        whole = std::max(whole, mendsAt(u, back));
+                    if (whole > back)
+                        restOverSortie.push_back(static_cast<double>(whole - back) / (back - sortie.leftAt));
+                }
                 for (const bool isKnown : {true, false})
                 {
                     sortie.estimate = isKnown ? estimateMinutes(objective) : estimateMinutes(std::nullopt);
@@ -181,6 +215,17 @@ int main()
     std::cout << "Rule A of the wipe:" << std::endl;
     known.print("floor known  ");
     unknown.print("floor unknown");
+
+    const double restMedian = median(restOverSortie);
+    std::cout << std::fixed << std::setprecision(2) << "Rest at parity, the worst wounded whole again over the sortie: median "
+              << restMedian << " (p10 " << percentile(restOverSortie, 10) << ", p90 " << percentile(restOverSortie, 90)
+              << ") over " << restOverSortie.size() << " parties, at " << REST_MINUTES_PER_HP << " minutes an HP"
+              << std::endl;
+    if (restOverSortie.empty() || restMedian < 2.0)
+    {
+        std::cout << "  FAIL: at parity, rest does not take at least twice the sortie at the median" << std::endl;
+        ++failures;
+    }
 
     if (known.deadLate == 0 || known.aliveLate == 0 || unknown.aliveLate == 0)
     {

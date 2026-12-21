@@ -23,6 +23,20 @@
 // in the list, so blocks given to the first sortie instead of the last come back under the wrong
 // [sortie]. The one after it is what the writer can wrongly put them under, if it wrote them all at
 // the end.
+//
+// Version 5 (6c-4) keeps where rest was counted to, "rested", after the clock. A version 5 save without
+// it refuses, and so does one from before it with it; so does rested before 0, after the clock, or
+// after an event still pending -- a call owed by a sortie going (nextCallAt) or the return of one over
+// (returnAt) -- with the event AT rested loading: resting to where rest already is does nothing. Every
+// version refuses a [unit] or a [climber] whose hp is below 1 or above its maxHp: the game never wrote
+// one, and with hp above the maximum the cap of rest would take health away without a word.
+//   4. older  -- saves from before version 5, with a sortie out, count rest from the nearest event still
+//                pending, no later than the clock: Girquell's own game (version 1, a sortie on its way
+//                up, copied by hand on 2026-12-20 and the file itself untouched) loads with rested at its
+//                clock; version 2 the same; version 3 at its clock or a call owed before it; version 4
+//                at the call owed, or the return, before the clock. Saved again, each is version 5 with
+//                that rested.
+#include "Incursion.h"
 #include "SaveGame.h"
 
 #include <fstream>
@@ -33,10 +47,11 @@
 
 // Everything a unit and a grave can carry, and one of each carrying the least; a party at home and
 // one mid-floor, carrying its one member. The rng line is added by goodSave: 624 numbers are nothing to write by hand.
-static const char *const BEFORE_RNG = R"(version 4
+static const char *const BEFORE_RNG = R"(version 5
 essence 41
 lastSeen 5000
 clock 5000
+rested 4500
 scale 1
 highestFloor 3
 incursionCount 8
@@ -231,10 +246,11 @@ static std::string firstDifference(const std::string &expected, const std::strin
 // first. At home the roster still has all three as they left. Berta's party and Eda's each have a
 // sortie of their own that has not entered yet, one written before the carrying sortie and one after.
 // The rng line goes in between, as in goodSave.
-static const char *const CARRYING_BEFORE_RNG = R"(version 4
+static const char *const CARRYING_BEFORE_RNG = R"(version 5
 essence 41
 lastSeen 5000
 clock 5000
+rested 4100
 scale 1
 highestFloor 3
 incursionCount 10
@@ -417,6 +433,206 @@ static std::string carryingSave()
     return text.str();
 }
 
+// Girquell's own game, app/save.txt byte for byte as it was on disk on 2026-12-20 (last written
+// 2026-12-19): version 1, and Party 1 -- all five of the roster -- on its way up to floor 2. Copied by
+// hand; the file itself is never read or written by any test.
+static const char *const REAL_OUT = R"(version 1
+essence 6
+lastSeen 1797694164
+highestFloor 1
+incursionCount 1
+nextUnitId 6
+
+[unit]
+id 1
+name Bronwyn Harrowgate
+race 3
+level 1
+xp 10
+hp 140
+maxHp 140
+str 14
+con 14
+history Years spent as a Deserter in Mistwood shaped them. They chase a legend heard by the fireside.
+skills Loyal
+
+[unit]
+id 2
+name Cordelia Fenwright
+race 1
+level 1
+xp 10
+hp 100
+maxHp 100
+str 10
+con 10
+history Exiled from Eldenholt, they survived as a Poacher. They swore an oath they no longer believe in.
+skills Brave,Boaster
+
+[unit]
+id 3
+name Vespera Rookwood
+race 3
+level 1
+xp 10
+hp 140
+maxHp 140
+str 14
+con 14
+history Exiled from Lionkeep, they survived as a Poacher. They swore an oath they no longer believe in.
+skills Superstitious
+
+[unit]
+id 4
+name Sable Caldercott
+race 2
+level 1
+xp 10
+hp 120
+maxHp 120
+str 12
+con 12
+history A Knight from Lionkeep, or so they claim. They fled a debt that can never be repaid.
+skills Stubborn
+
+[unit]
+id 5
+name Maren Wraythorn
+race 5
+level 1
+xp 10
+hp 180
+maxHp 180
+str 18
+con 18
+history The Herbalist from Hollowfen nobody talks about. They dream of buying back the land they lost.
+skills Greedy,Superstitious
+
+[floor]
+n 1
+type 2
+difficulty 38
+rounds 0
+
+[floor]
+n 2
+type 0
+difficulty 30
+rounds 0
+
+[party]
+name Party 1
+members 1,2,3,4,5
+
+[camp]
+slots 1
+
+[sortie]
+party 0
+floor 2
+departed 1797694187
+seed 2465565835
+)";
+
+// `text` without the [sortie] blocks of those numbers: each runs from its line to the blank line after
+// it, and none of them carries [climber] or [fallen] blocks.
+static std::string withoutSorties(std::string text, const std::vector<int> &numbers)
+{
+    for (int n : numbers)
+    {
+        const size_t at = text.find("[sortie]\nnumber " + std::to_string(n) + "\n");
+        const size_t end = text.find("\n\n", at);
+        if (at == std::string::npos || end == std::string::npos)
+            throw std::logic_error("no sortie " + std::to_string(n) + " in the save");
+        text.erase(at, end + 2 - at);
+    }
+    return text;
+}
+
+// The same save as a build from before rest was kept would have written it: version 4, no rested.
+static std::string asVersion4(const std::string &text, const std::string &rested)
+{
+    return replaceOnce(replaceOnce(text, "version 5\n", "version 4\n"), "\nrested " + rested + "\n", "\n");
+}
+
+// Loads `text` and checks where rest was counted to, and that saved again it is version 5 and says so.
+static int restedAt(const std::string &name, const std::string &text, long long expected)
+{
+    std::ofstream("older_in.txt", std::ios::binary | std::ios::trunc) << text;
+    GameState state;
+    Roster roster;
+    Barracks barracks;
+    TrainingCamp camp;
+    try
+    {
+        loadGame("older_in.txt", state, roster, barracks, camp);
+        saveGame("older_out.txt", state, roster, barracks, camp);
+    }
+    catch (const std::exception &e)
+    {
+        std::cout << "  FAIL: " << name << " does not load: " << e.what() << std::endl;
+        return 1;
+    }
+    std::ifstream in("older_out.txt");
+    std::ostringstream again;
+    again << in.rdbuf();
+    int failures = 0;
+    if (state.rested != expected)
+    {
+        std::cout << "  FAIL: " << name << " loads with rested " << state.rested << ", not " << expected
+                  << " (clock " << state.clock << ")" << std::endl;
+        ++failures;
+    }
+    const std::string header = "version 5\n";
+    const std::string line = "\nclock " + std::to_string(state.clock) + "\nrested " + std::to_string(expected) + "\n";
+    if (again.str().compare(0, header.size(), header) != 0 || again.str().find(line) == std::string::npos)
+    {
+        std::cout << "  FAIL: " << name << " saved again is not version 5 with rested after the clock" << std::endl;
+        ++failures;
+    }
+    return failures;
+}
+
+static int older(const std::string &good, const std::string &carrying, const std::string &overAlone)
+{
+    int failures = 0;
+    const long long departed = 1797694187;     // Girquell's sortie, and his clock: lastSeen is 23 s before it
+
+    // Versions 1 and 2: the clock is the latest of lastSeen and the departures, and a sortie not
+    // entered owes its first call half an hour after it left -- always after the clock.
+    failures += restedAt("Girquell's game (version 1)", REAL_OUT, departed);
+    failures += restedAt("version 2", replaceOnce(REAL_OUT, "version 1\n", "version 2\n") + "\n[end]\n", departed);
+
+    // Version 3: the game clock is its own, so the clock can be past the first call owed.
+    const std::string v3 = replaceOnce(replaceOnce(replaceOnce(REAL_OUT, "version 1\n", "version 3\n"),
+                                                   "\nlastSeen 1797694164\n", "\nlastSeen 1797694164\nclock CLOCK\nscale 1\n"),
+                                       "\nseed 2465565835", "\nestimate 180\nseed 2465565835") + "\n[end]\n";
+    failures += restedAt("version 3, the clock before the first call",
+                         replaceOnce(v3, "CLOCK", std::to_string(departed + 100)), departed + 100);
+    failures += restedAt("version 3, the first call before the clock",
+                         replaceOnce(v3, "CLOCK", std::to_string(departed + 5000)), departed + 1800);
+
+    // Version 4: sortie 8 going on its floor owes its next call at 11200; in the carrying save sortie 10
+    // owes its first at 6000, sortie 9 at 6300, and sortie 8, over, is back at 15400.
+    failures += restedAt("version 4, the clock first", asVersion4(good, "4500"), 5000);
+    failures += restedAt("version 4, a call owed first",
+                         replaceOnce(asVersion4(good, "4500"), "\nclock 5000\n", "\nclock 11500\n"), 11200);
+    failures += restedAt("version 4, the nearest of three",
+                         replaceOnce(asVersion4(carrying, "4100"), "\nclock 5000\n", "\nclock 6100\n"), 6000);
+    failures += restedAt("version 4, a return first",
+                         replaceOnce(asVersion4(overAlone, "4100"), "\nclock 5000\n", "\nclock 16000\n"), 15400);
+
+    // A save from before version 5 with rested: the game never wrote one.
+    const std::string withRested = replaceOnce(REAL_OUT, "\nhighestFloor", "\nrested 5\nhighestFloor");
+    const std::string got = roundTrip(withRested);
+    if (got != "runtime_error: Save file is version 1 and has rested")
+    {
+        std::cout << "  FAIL: a version 1 save with rested gives \"" << got.substr(0, 120) << "\"" << std::endl;
+        ++failures;
+    }
+    return failures;
+}
+
 static int runDamaged(const std::string &good, const std::vector<Broken> &cases)
 {
     int failures = 0;
@@ -508,6 +724,34 @@ int main()
         {"\nresult ongoing",        "\nresult done",
          "runtime_error: Save file has an unknown result: done", ""},
         {"\nestimate 120",          "\nestimate x",            "invalid_argument", ""},
+        // Rest (6c-4). Sortie 8 owes its next call at 4000 + 60 * (30 + 30 * 3) = 11200.
+        {"\nrested 4500",           "",
+         "runtime_error: Save file has no rested", ""},
+        {"\nrested 4500",           "\nrested x",              "invalid_argument", ""},
+        {"\nrested 4500",           "\nrested -1",
+         "runtime_error: Save file has rested before 0: -1", ""},
+        {"\nrested 4500",           "\nrested 0",              "", "\nrested 0"},
+        {"\nrested 4500",           "\nrested 5000",           "", "\nrested 5000"},
+        {"\nrested 4500",           "\nrested 5001",
+         "runtime_error: Save file has rested after the clock: 5001, clock 5000", ""},
+        {"\nclock 5000\nrested 4500", "\nclock 11300\nrested 11200", "", "\nclock 11300\nrested 11200"},
+        {"\nclock 5000\nrested 4500", "\nclock 11300\nrested 11201",
+         "runtime_error: Save file has sortie 8 owed a call at 11200, before rested: 11201", ""},
+        {"version 5\n",             "version 4\n",
+         "runtime_error: Save file is version 4 and has rested", ""},
+        // Health in range, in every version (6c-4).
+        {"\nhp 37",                 "\nhp 0",
+         "runtime_error: Save file has unit 2 with hp 0 of maxHp 160", ""},
+        {"\nhp 37",                 "\nhp -5",
+         "runtime_error: Save file has unit 2 with hp -5 of maxHp 160", ""},
+        {"\nhp 37",                 "\nhp 161",
+         "runtime_error: Save file has unit 2 with hp 161 of maxHp 160", ""},
+        {"\nhp 37",                 "\nhp 1",                  "", "\nhp 1"},
+        {"\nhp 37",                 "\nhp 160",                "", "\nhp 160"},
+        {"\nmaxHp 160",             "\nmaxHp 0",
+         "runtime_error: Save file has unit 2 with hp 37 of maxHp 0", ""},
+        {"\nmaxHp 160",             "\nmaxHp 36",
+         "runtime_error: Save file has unit 2 with hp 37 of maxHp 36", ""},
         // The rest of the file.
         {"\ntype 1",                "\ntype 9",
          "runtime_error: Save file has an unknown objective type: 9", ""},
@@ -577,8 +821,31 @@ int main()
          "runtime_error: Save file has a [climber] block before any [sortie]", ""},
         {"\n[camp]",                "\n[fallen]\nid 3\n\n[camp]",
          "runtime_error: Save file has a [fallen] block before any [sortie]", ""},
+        // A [climber]'s health is held to its maximum as a [unit]'s is (6c-4).
+        {"\nhp 9",                  "\nhp 0",
+         "runtime_error: Save file has unit 2 with hp 0 of maxHp 170", ""},
+        {"\nhp 9",                  "\nhp 171",
+         "runtime_error: Save file has unit 2 with hp 171 of maxHp 170", ""},
+        // Sortie 10, not entered, owes its first call at 4200 + 1800 = 6000; sortie 9 at 6300.
+        {"\nclock 5000\nrested 4100", "\nclock 6100\nrested 6000", "", "\nclock 6100\nrested 6000"},
+        {"\nclock 5000\nrested 4100", "\nclock 6100\nrested 6001",
+         "runtime_error: Save file has sortie 10 owed a call at 6000, before rested: 6001", ""},
     };
     failures += runDamaged(carrying, carried);
+
+    // Sortie 8 alone, over and on its way down: back at the end of its last step, 4000 + 60 * (30 + 30
+    // * 4) = 13000, plus the march, 1800, plus 1800 times its one wounded over the three who went up.
+    std::cout << "3b. a sortie over, and where rest was counted to" << std::endl;
+    const std::string overAlone = withoutSorties(carrying, {9, 10});
+    const std::vector<Broken> over = {
+        {"\nclock 5000\nrested 4100", "\nclock 15500\nrested 15400", "", "\nclock 15500\nrested 15400"},
+        {"\nclock 5000\nrested 4100", "\nclock 15500\nrested 15401",
+         "runtime_error: Save file has sortie 8 back at 15400, before rested: 15401", ""},
+    };
+    failures += runDamaged(overAlone, over);
+
+    std::cout << "4. older saves, where rest was counted to" << std::endl;
+    failures += older(good, carrying, overAlone);
 
     if (failures > 0)
     {
