@@ -150,7 +150,12 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
 //       known about it (a forecast if it has been stood on, a scout's account if one was bought,
 //       nothing at all otherwise), says how long they reckon they will be -- "They reckon on being
 //       back in about 3 hours.", the estimate in real time at this run's scale, in the waiting list's
-//       words -- and asks for confirmation. Returns the Sortie they left on, or
+//       words -- and asks for confirmation. Right before the reckoning, if any of the party is below
+//       their maximum, one line names them, in party order, with the time the slowest of them would
+//       take to be whole left at home (mendsAt from the clock, in the same words): "Beatrice and Hazel
+//       are still mending. Left to rest, they would be mended in about 9 hours." ("<Name> is still
+//       mending." for one). Nobody wounded, no line. It is told, never asked: sending them wounded is
+//       the player's choice, and the question is the same. Returns the Sortie they left on, or
 //       std::nullopt if they did not go -- in which case NOTHING has been spent or changed.
 //       `team` and `roster` are const on purpose: deciding to enter cannot hurt anyone, and the
 //       compiler is what says so.
@@ -217,7 +222,9 @@ void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster
 //       nothing away; sortie.chronicle; "<Name>'s name is cut into the Necropolis." for each of
 //       sortie.fallen, in the order they fell; the result, with the record and the essence; if
 //       the floor paid them and nobody came back, "What the floor paid them stays up there, with
-//       them."; and those who came back -- or, if nobody did, "No one came back to tell it. The tower
+//       them."; and those who came back, under "They come back down still carrying their wounds. Only
+//       rest away from the tower will mend them." if any of them is below their maximum (6c-4: never
+//       when nobody is) -- or, if nobody came back, "No one came back to tell it. The tower
 //       remembers.". Nothing is printed, saved or read in between.
 //       By the Pre the sortie carries its party: advanceSortie copies it as they enter, and the
 //       check above holds it to that.
@@ -319,6 +326,9 @@ void inspectUnits(const Roster &roster, const GameState &state, const Barracks &
 // Pre: None.
 // Post: Asks "Inspect a unit?" until the player answers 0, printing the sheet of every unit named
 //       (Unit::printUnit, told whether the unit is in the tower) or a notice if no unit has that id.
+//       A unit at home below its maximum gets "Wounds: should mend in about 6 hours" on its sheet:
+//       mendsAt from the clock, in the waiting list's words and this run's real minutes (6c-4). Whole,
+//       or in the tower, where nobody mends and the sheet is as they left, it gets none.
 //       Behind both View the roster and View the parties, so a unit reads the same from either.
 
 std::vector<int> awayUnitIds(const GameState &state, const Barracks &barracks);
