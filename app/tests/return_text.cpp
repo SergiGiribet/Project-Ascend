@@ -17,7 +17,8 @@
 //      one line per fallen, "<Name>'s name is cut into the Necropolis.", in the order they fell; the
 //      result, with the record and the essence; when the floor was taken and nobody came back, "What
 //      the floor paid them stays up there, with them." (question 4, 2026-12-19); and those who came
-//      back -- or, when nobody did, "No
+//      back, under "They come back down still carrying their wounds. ..." only if one of them is below
+//      their maximum (6c-4, 2026-12-20) -- or, when nobody did, "No
 //      one came back to tell it. The tower remembers." (Girquell, 2026-12-18). Nothing is saved and nothing
 //      is read from the keyboard in between: by the first character printed, home has it all.
 //   2. The graves are inscribed in the order they fell, behind those already there, and only the
@@ -228,7 +229,7 @@ static size_t count(const std::string &text, const std::string &what)
 struct Counts
 {
     int returns = 0, none = 0, one = 0, several = 0, allFallen = 0, takenByNobody = 0, takenBack = 0,
-        heldBack = 0, remembered = 0, fallenWhileEmpty = 0;
+        heldBack = 0, remembered = 0, fallenWhileEmpty = 0, backWounded = 0, backWhole = 0;
 };
 
 static std::string dumpReturn;      // the first return with two or more fallen and somebody back
@@ -313,9 +314,19 @@ static void oneReturn(ObjectiveType type, int difficulty, unsigned seed, bool re
                                + "Tower record: floor " + std::to_string(w.state.highestFloor)
                                + "  |  Essence: " + std::to_string(w.state.essence) + "\n";
     const Team &team = w.postings.barracks().at(w.party);
+    // The line about wounds only if one of them is below their maximum (6c-4).
+    bool woundedBack = false;
+    for (int id : team.getMembersIds())
+    {
+        const Stats s = w.roster.findUnitById(id).getStats();
+        woundedBack = woundedBack || s.getHealth() < s.getMaxHealth();
+    }
+    if (!team.getMembersIds().empty())
+        ++(woundedBack ? c.backWounded : c.backWhole);
     const std::string back = team.getMembersIds().empty()
                                  ? NOBODY_BACK
-                                 : COME_BACK + captured([&] { team.printTeam(w.roster, {}); });
+                                 : (woundedBack ? COME_BACK : std::string())
+                                       + captured([&] { team.printTeam(w.roster, {}); });
 
     check(told.compare(0, heading.size(), heading) == 0, when,
           "the return does not open with \"=== Sortie 7: Party 1, floor 3 ===\"");
@@ -550,7 +561,8 @@ int main()
     std::cout << "  " << c.returns << " returns: " << c.none << " with nobody fallen, " << c.one << " with one, "
               << c.several << " with two or more, " << c.allFallen << " with all of them; " << c.takenBack
               << " taken and " << c.heldBack << " held with somebody back, " << c.takenByNobody
-              << " taken with nobody back; " << c.remembered << " with a grave from before" << std::endl;
+              << " taken with nobody back; " << c.remembered << " with a grave from before; " << c.backWounded
+              << " back with somebody wounded and " << c.backWhole << " back whole" << std::endl;
     std::cout << "  " << c.fallenWhileEmpty << " steps with somebody fallen up there and nobody in the Necropolis"
               << std::endl;
     std::cout << "  scouts: " << lost << " lost, " << back << " back" << std::endl;
@@ -564,6 +576,8 @@ int main()
     check(c.takenBack > 0, "", "no floor taken with somebody back: the case is not reached");
     check(c.heldBack > 0, "", "no floor held with somebody back: the case is not reached");
     check(c.remembered > 0, "", "no return with a grave from before: the case is not reached");
+    check(c.backWounded > 0, "", "no return with somebody back wounded: the case is not reached");
+    check(c.backWhole > 0, "", "no return with everybody back whole: the case is not reached");
     check(c.fallenWhileEmpty > 0, "", "nobody fell up there with the Necropolis empty: the case is not reached");
     check(lost > 0, "", "no scout was lost: the case is not reached");
     check(bare > 0, "", "no unit with no trait was wounded: the case is not reached");
