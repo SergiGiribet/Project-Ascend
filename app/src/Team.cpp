@@ -1,4 +1,5 @@
 #include "Team.h"
+#include "Utils.h"
 
 #include <algorithm>
 #include <iostream>
@@ -73,7 +74,7 @@ void Team::printTeam(const Roster &roster, const std::vector<int> &awayIds) cons
             std::cout << "  [" << unit.getId() << "] " << unit.getName()
                       << " (" << unit.getRace() << "*)"
                       << " - Lv " << unit.getLevel()
-                      << " - HP " << s.getHealth() << "/" << s.getMaxHealth()
+                      << " - " << healthFigure(s.getHealth(), s.getMaxHealth())
                       << " - XP " << unit.getExperience() << std::endl;
         }
     }

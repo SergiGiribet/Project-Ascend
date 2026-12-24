@@ -14,6 +14,20 @@
 #include <algorithm>
 #include <string>
 
+const char *healthColor(int health, int maxHealth)
+{
+    if (health >= maxHealth)
+        return "";
+    // In long long: twice a health need not fit in an int.
+    return 2LL * health >= maxHealth ? COLOR_YELLOW : COLOR_RED;
+}
+
+std::string healthFigure(int health, int maxHealth, const char *lineColor)
+{
+    const std::string text = "HP " + std::to_string(health) + "/" + std::to_string(maxHealth);
+    const std::string color = healthColor(health, maxHealth);
+    return color.empty() ? text : color + text + lineColor;
+}
 
 int readChoice()
 {

@@ -79,7 +79,8 @@ public:
     // Display ------------------------------------------------------------------------------
     void print(const Roster &roster) const;
     // Post: Lists trainers with their trainees (resolved through the roster), free slots, and
-    //       the next slot's cost; prints a notice if the camp is empty.
+    //       the next slot's cost; prints a notice if the camp is empty. The HP is a healthFigure:
+    //       nobody in the camp can be in the tower.
 
     // Public because a save has to write WHICH trainees belong to WHICH trainer, and
     // trainerIds()/traineeIds() flatten exactly that away.

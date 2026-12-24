@@ -703,7 +703,7 @@ exactly where an intervention would go, and the structure leaves room for it.
 | 6c-1 | `resolveFloor` becomes `enterFloor` + a loop over `stepFloor`, **with identical behaviour** | pure refactor; proven with `app/tests/equivalence.sh` (1,080 sorties, output compared character for character against the commit before). The order of rng draws is the trap |
 | 6c-2 | `Sortie` carries the floor state and its rng; `advanceSortie` is one public call per step; the save stores a sortie stopped mid-floor | **identical behaviour** (equivalence against `1907bc6`); `app/tests/save_midfloor.cpp` stops a sortie at every point, saves, reloads and compares it with one that never stopped. `catchUp` still resolves a sortie whole when it is due: with no cost per step there is nothing yet to spread over time |
 | 6c-3 | Time per step: `catchUp` plays as many steps as the clock owes each sortie, on the sortie kept in `state.sorties`; the estimate, and `describeWait` (`waitLineOf` since 6c-3c) showing it | decided 2026-12-19 (*6c-3 decided*, below): 30 game minutes a step and a fixed march of 30, the same for every mission and floor. Built in three steps, 6c-3a, 6c-3b and 6c-3c. The chronicle it needed is built -- see below |
-| 6c-4 | Recovery slower than a sortie | decided 2026-12-20 (*6c-4 decided*, below): rest goes with the game clock, 5 HP an hour of game time at home, from the moment a party is back, never in the tower. Built in steps: **PR 1** the mechanic and save version 5; PR 2 the texts; PR 3 the scout's read of their own wounds; PR 4 (optional) colour on the health figure. Before it, `healRested` restored **full** health to everyone not in the tower whenever any sortie came back, and with one party a wound never mended |
+| 6c-4 | Recovery slower than a sortie | decided 2026-12-20 (*6c-4 decided*, below): rest goes with the game clock, 5 HP an hour of game time at home, from the moment a party is back, never in the tower. Built in steps: **PR 1** the mechanic and save version 5; PR 2 the texts; PR 3 the scout's read of their own wounds; **PR 4** (optional) colour on the health figure. Before it, `healRested` restored **full** health to everyone not in the tower whenever any sortie came back, and with one party a wound never mended |
 
 **The chronicle comes before 6c-3** *(seen 2026-11-18, decided 2026-12-14, built 2026-12-16)*. A step
 used to print as it went, which was harmless while a sortie resolved whole on return. Once `catchUp`
@@ -1035,6 +1035,14 @@ them Girquell's game, copied by hand); `menu_save` checks rest to the exact HP, 
 or a scout starts with a catchUp. **Until PR 2 is merged, one line lies:** a knock at the camp says
 "takes a hard knock at the drills, but shakes it off" and the unit no longer mends at once. PR 2 goes in
 right after, before any playtest.
+
+**6c-4 PR 4 built** *(2026-12-24)*. The colour of the health, Girquell's idea: whole, none; down to half
+of the maximum, that half included, yellow; below it, red. `healthFigure` (Utils) paints only `HP x/y`
+and gives the line its colour back: on the roster (in the role's colour or in none), the parties, the
+camp and the sheet; `printStats` does the same with its own label. In the tower, never: the lists show no
+figures there, and the sheet leaves them unpainted. `app/tests/health_colour.cpp` compares every line byte
+for byte and fails on `0e6da71`. The equivalence run against `0e6da71` is DIFFERENT on purpose, and only
+in the colour codes: without them the two outputs are the same.
 
 ### 2e — Personalities, and the closing measurement
 

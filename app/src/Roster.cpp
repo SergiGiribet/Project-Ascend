@@ -115,19 +115,23 @@ void Roster::printRoster(const std::map<int, std::string> &partyTags, const std:
             bool isTrainee = std::find(traineeIds.begin(), traineeIds.end(), unit.getId()) != traineeIds.end();
 
             std::string tag;
+            const char *lineColor = COLOR_RESET; // what the line goes back to after the health
             if (party != partyTags.end())
             {
-                std::cout << COLOR_CYAN;
+                lineColor = COLOR_CYAN;
+                std::cout << lineColor;
                 tag = " [" + party->second + "]";
             }
             else if (isTrainer)
             {
-                std::cout << COLOR_MAGENTA;
+                lineColor = COLOR_MAGENTA;
+                std::cout << lineColor;
                 tag = " [trainer]";
             }
             else if (isTrainee)
             {
-                std::cout << COLOR_BLUE;
+                lineColor = COLOR_BLUE;
+                std::cout << lineColor;
                 tag = " [trainee]";
             }
 
@@ -135,7 +139,7 @@ void Roster::printRoster(const std::map<int, std::string> &partyTags, const std:
             std::cout << "  [" << unit.getId() << "] " << unit.getName()
                       << " (" << unit.getRace() << "*)"
                       << " - Lv " << unit.getLevel()
-                      << " - HP " << s.getHealth() << "/" << s.getMaxHealth()
+                      << " - " << healthFigure(s.getHealth(), s.getMaxHealth(), lineColor)
                       << " - XP " << unit.getExperience();
             if (!tag.empty())
                 std::cout << tag << COLOR_RESET;

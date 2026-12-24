@@ -16,6 +16,16 @@ constexpr const char *COLOR_CYAN    = "\x1b[36m";
 constexpr const char *COLOR_MAGENTA = "\x1b[35m";
 constexpr const char *COLOR_BLUE    = "\x1b[34m";
 
+const char *healthColor(int health, int maxHealth);
+// Pre: None
+// Post: Returns the color of a unit's health: "" (none) if it is whole, COLOR_YELLOW down to half of
+//       its maximum, that half included, and COLOR_RED below it (Girquell, 2026-12-21).
+
+std::string healthFigure(int health, int maxHealth, const char *lineColor = COLOR_RESET);
+// Pre: lineColor is the color the line already has, if it has one (a role's, on the roster).
+// Post: Returns "HP <health>/<maxHealth>" in its healthColor, followed by lineColor, so that the rest
+//       of the line goes on as it was; whole, just the text. Not for a unit in the tower: home does
+//       not know how it is, and the color would say it.
 
 int readChoice();
 // Pre: None

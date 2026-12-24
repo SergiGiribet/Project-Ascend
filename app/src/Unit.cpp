@@ -40,7 +40,8 @@ bool Stats::isAlive() const { return health > 0; }
 // Display --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 void Stats::printStats() const
 {
-    std::cout << "Health: " << health << "/" << maxHealth << std::endl;
+    const std::string color = healthColor(health, maxHealth);
+    std::cout << color << "Health: " << health << "/" << maxHealth << (color.empty() ? "" : COLOR_RESET) << std::endl;
     std::cout << "Strength: " << strength << std::endl;
     std::cout << "Constitution: " << constitution << std::endl;
 }
@@ -128,8 +129,12 @@ void Unit::printUnit(bool inTower) const
     if (inTower)
         std::cout << "  In the tower. This is how they left." << std::endl;
     std::cout << "  Level " << level << "  |  XP " << experience << std::endl;
-    std::cout << "  HP " << stats.getHealth() << "/" << stats.getMaxHealth()
-              << "  |  STR " << stats.getStrength()
+    std::cout << "  ";
+    if (inTower) // as they left: a color would read as how they are
+        std::cout << "HP " << stats.getHealth() << "/" << stats.getMaxHealth();
+    else
+        std::cout << healthFigure(stats.getHealth(), stats.getMaxHealth());
+    std::cout << "  |  STR " << stats.getStrength()
               << "  |  CON " << stats.getConstitution() << std::endl;
     std::cout << "  Traits: ";
     bool first = true;

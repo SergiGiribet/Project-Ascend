@@ -29,6 +29,10 @@ the commit; when one grows into design, it moves to the [roadmap](roadmap.md).
   anyone below their maximum, including those who left that way, and with slow rest more parties will.
   P(late | alive) and `step_counts`' grid (which sends parties up whole, but for one in four already
   hurt) are to be measured again with a realistic share of wounded sorties, in 2d-7 or the playtest.
+- **No switch for the colours** (6c-4, 2026-12-21). The game paints whatever its output is: it reads
+  neither `NO_COLOR` nor whether the output is a terminal, so a redirected run carries the codes
+  (the session log does not: `TeeBuf` strips them). One switch for every colour at once, not one for
+  the health; until then each new colour goes through the constants in `Utils.h`.
 - **A freed captive never joins the roster.** Decided on 2026-09-02; a cleared Rescue pays like any
   other floor.
 - **The bot and `bench.py` are not in the repository.** Every measurement in this file came from
