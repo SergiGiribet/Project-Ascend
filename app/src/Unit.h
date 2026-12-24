@@ -210,13 +210,15 @@ public:
     // Post: Returns true if the unit's health is greater than zero, indicating that the unit is alive; otherwise, returns false.
 
     // Display ------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-    void printUnit(bool inTower) const;
+    void printUnit(bool inTower, const std::string &wounds = "") const;
     // Pre: inTower says whether the unit's party is in the tower right now (unitIsAway).
     // Post: Prints the unit card (name, race, level, XP, stats, traits, story and hook if any)
     //       framed by dashed lines. Permanent injuries, if any, print on a red "Injuries:" line
     //       with each injury's stat cost. If inTower, the line after the name reads "In the tower.
     //       This is how they left.": the card is the unit as home has it, which is as it left, for
     //       the living and the fallen alike until the party is back (decided 2026-12-16).
+    //       If `wounds` is not empty, it follows the HP line as "  Wounds: <wounds>": what the caller
+    //       has to say about the unit mending (inspectUnits, 6c-4). Empty, no line.
 };
 
 #endif

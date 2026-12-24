@@ -155,7 +155,8 @@ static std::string applyTrainingHarm(Unit &u, const std::vector<Injury> &injurie
     std::uniform_int_distribution<int> dmg(10, 25);
     s.setHealth(std::max(1, s.getHealth() - dmg(rng)));
     u.setStats(s);
-    return u.getName() + " takes a hard knock at the drills, but shakes it off.";
+    // It no longer mends at once (6c-4): rest takes it off, at home, like any other wound.
+    return u.getName() + " takes a hard knock at the drills and keeps at it.";
 }
 
 std::vector<std::string> TrainingCamp::tick(Roster &roster, const std::vector<Injury> &injuries,

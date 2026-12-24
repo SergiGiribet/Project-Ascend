@@ -191,6 +191,13 @@ injured high-level units as trainers (their level still teaches at full value).
   player misses it. Whatever it says must read only what the player knew (the estimate and the clock),
   like `waitLineOf`.
 
+- **A healer who sets the pace of rest** (Girquell's idea, 2026-12-21; not built now): 5 HP an hour of
+  game time (6c-4) is too slow for a unit of 500 HP -- from almost nothing to whole takes about 100
+  hours. How fast the wounded mend could depend on the level and the skills of a medic, healer or
+  curandero (name to be decided): a role given to a unit, as the camp's trainers are. The pace is in
+  absolute HP on purpose (how long a wound takes says how bad it was), and that reason has to be
+  weighed again. If it is built, `step_counts`' guard has to be checked again: at parity, the median
+  time to mend over the time the sortie took has to be 2 or more.
 - **Trait/skill fusion through experience**: traits and skills could merge or transform based
   on what a unit lives through in the incursions (e.g. a Cowardly unit that survives enough
   times becomes something else). Idea from 2026-07-16; it pairs well with the contradictory

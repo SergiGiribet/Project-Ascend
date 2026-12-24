@@ -121,7 +121,7 @@ void Unit::heal(int amount) { stats.increaseHealth(amount); }
 bool Unit::isAlive() const { return stats.isAlive(); }
 
 // Display --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-void Unit::printUnit(bool inTower) const
+void Unit::printUnit(bool inTower, const std::string &wounds) const
 {
     std::cout << "----------------------------------------" << std::endl;
     std::cout << "  " << name << " (" << race << "*)  [ID " << id << "]" << std::endl;
@@ -131,6 +131,8 @@ void Unit::printUnit(bool inTower) const
     std::cout << "  HP " << stats.getHealth() << "/" << stats.getMaxHealth()
               << "  |  STR " << stats.getStrength()
               << "  |  CON " << stats.getConstitution() << std::endl;
+    if (!wounds.empty())
+        std::cout << "  Wounds: " << wounds << std::endl;
     std::cout << "  Traits: ";
     bool first = true;
     for (const auto &skill : skills)

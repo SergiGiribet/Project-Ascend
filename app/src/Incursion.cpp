@@ -595,6 +595,34 @@ static std::string waitPhrase(long long gameSecondsLeft, int scale)
     return "in about " + std::to_string((minutes + 30) / 60) + " hours";
 }
 
+// Below its maximum: what rest mends (6c-4). A permanent injury is not a wound: rest never touches it.
+static bool isWounded(const Unit &unit)
+{
+    const Stats s = unit.getStats();
+    return s.getHealth() < s.getMaxHealth();
+}
+
+// When a unit at home will be whole -- `wholeAt`, mendsAt's game second -- in the waiting list's words,
+// counted from the clock in this run's real minutes. Rest not yet counted up to the clock can leave it
+// behind; it is then "any time now", never a time gone by.
+static std::string mendPhrase(long long wholeAt, const GameState &state)
+{
+    return waitPhrase(std::max(0LL, wholeAt - state.clock), scaleNow(state));
+}
+
+// "Beatrice", "Beatrice and Hazel", "Beatrice, Hazel and Osric".
+static std::string namesOf(const std::vector<std::string> &names)
+{
+    std::string out;
+    for (size_t i = 0; i < names.size(); ++i)
+    {
+        if (i > 0)
+            out += i + 1 == names.size() ? " and " : ", ";
+        out += names[i];
+    }
+    return out;
+}
+
 std::string waitLineOf(int estimate, long long leftAt, long long now, int scale)
 {
     const long long due = leftAt + 60LL * estimate;
@@ -1131,8 +1159,11 @@ void returnSortie(const Sortie &sortie, bool cleared, Team &team, Roster &roster
         std::cout << "What the floor paid them stays up there, with them." << std::endl;
     if (!team.getMembersIds().empty())
     {
-        std::cout << "They come back down still carrying their wounds. Only rest away from"
-                  << " the tower will mend them." << std::endl;
+        // Only if it is true (6c-4): a party back whole is not carrying anything.
+        const std::vector<int> &back = team.getMembersIds();
+        if (std::any_of(back.begin(), back.end(), [&roster](int id) { return isWounded(roster.findUnitById(id)); }))
+            std::cout << "They come back down still carrying their wounds. Only rest away from"
+                      << " the tower will mend them." << std::endl;
         team.printTeam(roster, {}); // they are back: the figures are theirs again
     }
     else // nobody to list: the tower speaks where the survivors would be (Girquell, 2026-12-18)
@@ -1222,6 +1253,23 @@ std::optional<Sortie> launchSortie(int partyIndex, const Team &team, const Roste
                   << ". What waits there is a guess." << std::endl;
     }
 
+    // Who is still mending, and how long the slowest would take left at home (6c-4). Told, never asked:
+    // sending them wounded is the player's choice. They are as rest left them at state.rested.
+    std::vector<std::string> mending;
+    long long wholeAt = 0;
+    for (int id : team.getMembersIds())
+    {
+        const Unit &u = roster.findUnitById(id);
+        if (!isWounded(u))
+            continue;
+        mending.push_back(u.getName());
+        wholeAt = std::max(wholeAt, mendsAt(u, state.rested));
+    }
+    if (!mending.empty())
+        std::cout << namesOf(mending) << (mending.size() == 1 ? " is" : " are")
+                  << " still mending. Left to rest, they would be mended " << mendPhrase(wholeAt, state)
+                  << "." << std::endl;
+
     // What they reckon as they go is what the waiting list will count down from: the same number,
     // kept on the sortie.
     std::cout << "They reckon on being back " << waitPhrase(60LL * estimate, scaleNow(state)) << "." << std::endl;
@@ -1274,7 +1322,15 @@ void inspectUnits(const Roster &roster, const GameState &state, const Barracks &
         if (id == 0)
             return;
         if (roster.contains(id))
-            roster.findUnitById(id).printUnit(unitIsAway(state, barracks, id));
+        {
+            const Unit &u = roster.findUnitById(id);
+            const bool inTower = unitIsAway(state, barracks, id);
+            // Nobody mends in the tower, and the sheet there is as they left: a time only for one at home.
+            std::string wounds;
+            if (!inTower && isWounded(u))
+                wounds = "should mend " + mendPhrase(mendsAt(u, state.rested), state);
+            u.printUnit(inTower, wounds);
+        }
         else
             std::cout << "No one by that id is on the roster." << std::endl;
     }
