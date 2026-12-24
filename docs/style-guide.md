@@ -234,10 +234,16 @@ at startup). Three rules:
    - `COLOR_CYAN` — identity/membership (the essence counter, units in the team `[in team]`).
    - `COLOR_MAGENTA` / `COLOR_BLUE` — training-camp roles on the roster: magenta `[trainer]`,
      blue `[trainee]` (deliberately off the green/yellow/red risk palette).
+   - `COLOR_YELLOW` / `COLOR_RED` also paint a unit's **health** when it is not whole: yellow down to
+     half of its maximum, that half included, red below it; whole, no color (6c-4). Only `HP x/y` is
+     painted (`healthFigure`), and the number stays. It says how the unit is, not what a floor or a
+     scouting would do to it. **Never for a unit in the tower**: home does not know how it is, and
+     its card shows the health it left with, unpainted.
    - Nothing else is colored. A new color needs a new *meaning*, not a new decoration.
 3. **Reset discipline**: every color opens right before the text it paints and closes with
    `COLOR_RESET` right after the last painted character, before the `std::endl`. An unclosed
-   color tints the whole console.
+   color tints the whole console. A color inside a line that already has one (the health on a roster
+   line with a role) closes with the line's color instead, and the line closes with `COLOR_RESET`.
 
 ## 6. Rules for new texts
 
