@@ -73,7 +73,8 @@ public:
     // Display ------------------------------------------------------------------------------------------------------------------------------------------------------------------------
     void printStats() const;
     // Pre: None
-    // Post: Prints health, strength and constitution to the console, one per line.
+    // Post: Prints health, strength and constitution to the console, one per line; health in its
+    //       healthColor.
 };
 
 class Unit
@@ -217,6 +218,7 @@ public:
     //       with each injury's stat cost. If inTower, the line after the name reads "In the tower.
     //       This is how they left.": the card is the unit as home has it, which is as it left, for
     //       the living and the fallen alike until the party is back (decided 2026-12-16).
+    //       The HP is a healthFigure, but in the tower it has no color (Girquell, 2026-12-21).
 };
 
 #endif

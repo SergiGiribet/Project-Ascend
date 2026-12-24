@@ -1,4 +1,5 @@
 #include "TrainingCamp.h"
+#include "Utils.h"
 
 #include <iostream>
 #include <algorithm>
@@ -199,7 +200,7 @@ void TrainingCamp::print(const Roster &roster) const
             std::cout << "  [" << trainer.getId() << "] " << trainer.getName()
                       << " (" << trainer.getRace() << "*)"
                       << " - Lv " << trainer.getLevel()
-                      << " - HP " << s.getHealth() << "/" << s.getMaxHealth()
+                      << " - " << healthFigure(s.getHealth(), s.getMaxHealth())
                       << " - XP " << trainer.getExperience() << std::endl;
             for (int id : a.traineeIds)
             {
@@ -208,7 +209,7 @@ void TrainingCamp::print(const Roster &roster) const
                 std::cout << "      [" << t.getId() << "] " << t.getName()
                           << " (" << t.getRace() << "*)"
                           << " - Lv " << t.getLevel()
-                          << " - HP " << st.getHealth() << "/" << st.getMaxHealth()
+                          << " - " << healthFigure(st.getHealth(), st.getMaxHealth())
                           << " - XP " << t.getExperience() << std::endl;
             }
         }

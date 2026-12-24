@@ -76,6 +76,7 @@ public:
     //       present in partyTags -> cyan, tagged with THAT party's name, so the screen says which
     //       party a unit belongs to and not merely that it belongs to one; else in trainerIds ->
     //       magenta "[trainer]"; else in traineeIds -> blue "[trainee]"; otherwise printed plain.
+    //       The HP is a healthFigure: painted if the unit is not whole, and then the role's color again.
     //       Any permanent injuries are appended in red as "{name (-cost), ...}".
     //       A unit in awayIds gets towerLine instead, in cyan, with no figures: what home has of it is
     //       how it left, and what has happened to it since is up there until the party is back -- the

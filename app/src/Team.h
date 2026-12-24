@@ -63,6 +63,7 @@ public:
     //       (resolved through the roster). No hooks: a hook belongs on the unit's sheet, not in a
     //       list (decided 2026-12-18). An empty party still prints its name: with several parties,
     //       WHICH one is empty is the information.
+    //       The HP is a healthFigure, painted when the member is not whole.
     //       A member in awayIds gets towerLine instead of its figures, as on the roster.
 
 private:
