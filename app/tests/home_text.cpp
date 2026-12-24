@@ -272,9 +272,13 @@ static void checkShape(const World &w, const std::string &screens, const std::st
         check(has(roster, rosterLine), when + ": the roster has no \"" + withoutColour(rosterLine) + "\"");
         check(has(parties, line), when + ": the parties have no \"" + line + "\"");
 
-        // The sheet: the unit as it left, with the line that says so after its name.
+        // The sheet: the unit as it left, with the line that says so after its name, and its health with
+        // no colour, which at home it has when wounded (6c-4).
         const std::vector<std::string> card = section(screens, "sheet " + std::to_string(id));
         std::vector<std::string> atHome = linesOf(captured([&] { sheet(u, false, 0); }));
+        for (std::string &cardLine : atHome)
+            if (withoutColour(cardLine).rfind("  HP ", 0) == 0)
+                cardLine = withoutColour(cardLine);
         atHome.insert(atHome.begin() + std::min<size_t>(2, atHome.size()), "  In the tower. This is how they left.");
         check(card == atHome, when + ": the sheet of " + u.getName() + " is not the unit as it left under the line");
     }
@@ -307,7 +311,7 @@ static void checkShape(const World &w, const std::string &screens, const std::st
               when + ": the sheet of unit " + std::to_string(id) + ", at home, says they are in the tower");
     check(has(roster, COLOR_CYAN + std::string("  [1] Home (1*) - Lv 1 - HP 100/100 - XP 0 [Bench]") + COLOR_RESET),
           when + ": Home's roster line changed");
-    check(has(roster, "  [6] Bea (1*) - Lv 1 - HP 60/100 - XP 0"), when + ": Bea's roster line changed");
+    check(has(roster, "  [6] Bea (1*) - Lv 1 - " + std::string(COLOR_YELLOW) + "HP 60/100" + COLOR_RESET + " - XP 0"), when + ": Bea's roster line changed");
     check(has(parties, "  [1] Home (1*) - Lv 1 - HP 100/100 - XP 0"), when + ": Home's party line changed");
 }
 
